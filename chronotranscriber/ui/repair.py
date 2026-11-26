@@ -19,6 +19,7 @@ from rich.text import Text
 
 from chronotranscriber import ext
 from chronotranscriber.batch.repair import (
+    NOTHING_CHOSEN,
     RepairPlanError,
     RepairSet,
     batch_refusal,
@@ -81,6 +82,7 @@ CAUSE_FLAGS: Final = (
     "no_text",
     "all_failures",
     "skipped",
+    "ok",
 )
 _FAILURE_OPTIONS: Final = (*CAUSE_FLAGS, "indices")
 _RUN_OPTIONS: Final = ("batch", "dry_run")
@@ -90,12 +92,14 @@ _CAUSE_TITLES: Mapping[str, str] = {
     "not_possible": "Transcription not possible",
     "no_text": "No transcribable text",
     "skipped": "Skipped by the decision pre-pass",
+    "ok": "Transcribed with text (chosen pages, by index)",
 }
 _CAUSE_TEXTS: Mapping[str, str] = {
     "api_error": "errors",
     "not_possible": "not possible",
     "no_text": "no text",
     "skipped": "skipped",
+    "ok": "ok",
 }
 
 
@@ -152,10 +156,16 @@ def _ask_failures(ctx: StepContext) -> Nav:
         return DONE
 
     def indices() -> Nav:
+        def needed(text: str) -> str | None:
+            if not text.strip() and "ok" in selected_causes(state):
+                return "pages with text are chosen by index; enter their indices"
+            return None
+
         return ctx.text_option(
             "indices",
             "Page indices among them, one document only (0,5,12 or 3-7; "
             "empty = every one):",
+            validate=needed,
             empty=None,
         )
 
@@ -296,6 +306,10 @@ def _review(state: State, session: Session) -> Review:
         repairs = plan_repairs(spec, session.settings, args=session.args)
     except RepairPlanError as exc:
         return Review(lines, withheld=str(exc))
+    if "ok" in spec.selection.causes and not repairs.to_repair:
+        # A rerun of chosen pages that selects none has nothing to run.
+        withheld = repairs.message or NOTHING_CHOSEN
+        return Review(lines, notes=_plan_notes(repairs), withheld=withheld)
     return Review(lines, notes=_plan_notes(repairs))
 
 

@@ -74,6 +74,7 @@ __all__ = [
     "finalize_submission",
     "placeholder",
     "submission_handle",
+    "transcribed_field",
 ]
 
 logger = logging.getLogger(__name__)
@@ -307,6 +308,40 @@ def _expects_object(store: Store, run_id: str) -> bool:
     return entry.get("value") != "text"
 
 
+def transcribed_field(answer: str) -> str | None:
+    """Return the ``transcription`` of a JSON or schema answer if it holds text.
+
+    None stands for an answer that is no object, lacks the field, or holds
+    something other than a non-blank string there.
+    """
+    decoded = parse_json_object(answer)
+    value = decoded.get("transcription") if decoded is not None else None
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def _keeps_text(  # noqa: PLR0913 - the row and the parts of its new result
+    row: UnitRow | None,
+    failed: bool,
+    cause: str | None,
+    text: str | None,
+    answer: str,
+    structured: bool,
+) -> bool:
+    """Whether a unit that holds text keeps it against a result without text.
+
+    Only ``repair --ok`` submits such a unit; a failed, placeholder or blank
+    answer, or in the JSON and schema formats an *answer* whose
+    ``transcription`` is no non-blank string, is recorded as a response, and
+    the earlier text, outcome and response stay in effect.
+    """
+    holds = row is not None and row.status == "done" and row.outcome == "ok"
+    if not holds:
+        return False
+    if failed or cause != "ok" or not (text or "").strip():
+        return True
+    return structured and transcribed_field(answer) is None
+
+
 async def _write_units(
     store: Store,
     submission: Submission,
@@ -344,6 +379,8 @@ async def _write_units(
         failed = error or cause == "api_error"
         errors += failed
         usage = usage + item.usage
+        if _keeps_text(row, failed, cause, text, answer, expects_object):
+            continue
         await store.write_unit(
             held[key.doc_id],
             UnitResult(

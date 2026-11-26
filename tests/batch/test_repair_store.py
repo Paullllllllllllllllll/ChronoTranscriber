@@ -205,6 +205,8 @@ class FakeTranscriber:
     """
 
     texts: dict[str, str | None] = {}
+    raw: dict[str, str] = {}
+    """Answers sent verbatim by label, ahead of *texts*."""
     calls: list[tuple[str, dict[str, Any]]] = []
     created: list[dict[str, Any]] = []
     instances: list[FakeTranscriber] = []
@@ -237,6 +239,8 @@ class FakeTranscriber:
                 error=None if text is not None else "boom",
             )
         )
+        if name in self.raw:
+            return {"output_text": self.raw[name]}
         if text is None:
             return {"output_text": "", "error": "boom"}
         return {"output_text": answer(text)}
@@ -250,6 +254,7 @@ def transcriber(monkeypatch: pytest.MonkeyPatch) -> type[FakeTranscriber]:
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setattr(repair_module, "PageTranscriber", FakeTranscriber)
     FakeTranscriber.texts = {}
+    FakeTranscriber.raw = {}
     FakeTranscriber.calls = []
     FakeTranscriber.created = []
     FakeTranscriber.instances = []
@@ -312,6 +317,140 @@ async def test_a_unit_that_fails_again_stays_failed(
     assert lines[2].startswith(f"{page_name(2)}: [transcription error")
     (run,) = rows(stored.db, "SELECT exit_code FROM runs WHERE command = 'repair'")
     assert run == (1,)
+
+
+async def test_ok_transcribes_the_chosen_pages_with_text_again(
+    tmp_path: Path, transcriber: type[FakeTranscriber]
+) -> None:
+    stored = await store_document(tmp_path, ["ok", "ok", "failed", "ok"])
+    before = rows(stored.db, "SELECT response_id, raw FROM responses")
+    transcriber.texts = {page_name(1): "Redone one", page_name(3): "Redone three"}
+
+    result = await repair_module.repair_transcription(
+        spec_for(stored.output, "ok", indices="1-3"), Settings()
+    )
+
+    # Page 2 failed, so --ok leaves it out; pages 0 and 2 keep their units.
+    assert (result.repaired, result.failed, result.selected) == (2, 0, 2)
+    assert [name for name, _options in transcriber.calls] == [
+        page_name(1),
+        page_name(3),
+    ]
+    responses = rows(stored.db, "SELECT response_id, raw FROM responses")
+    assert responses[:4] == before and len(responses) == 6
+    assert [unit[1:4] for unit in unit_rows(stored.db)] == [
+        ("done", "ok", "Text of page 0"),
+        ("done", "ok", "Redone one"),
+        ("failed", "failed", f"[transcription error: {page_name(2)}]"),
+        ("done", "ok", "Redone three"),
+    ]
+    lines = stored.output.read_text(encoding="utf-8").splitlines()
+    assert [lines[0], lines[1], lines[3]] == [
+        "Text of page 0",
+        "Redone one",
+        "Redone three",
+    ]
+
+
+async def test_a_failed_ok_rerun_keeps_the_earlier_text(
+    tmp_path: Path, transcriber: type[FakeTranscriber]
+) -> None:
+    stored = await store_document(tmp_path, ["ok", "ok"])
+    before = unit_rows(stored.db)
+    text = stored.output.read_bytes()
+    transcriber.texts = {page_name(1): None}
+
+    result = await repair_module.repair_transcription(
+        spec_for(stored.output, "ok", indices="1,9"), Settings()
+    )
+
+    assert (result.repaired, result.failed, result.selected) == (0, 1, 1)
+    assert result.exit_code == 1
+    assert unit_rows(stored.db) == before
+    assert len(rows(stored.db, "SELECT 1 FROM responses")) == 3
+    assert stored.output.read_bytes() == text
+
+
+_FLAGS = {"no_transcribable_text": False, "transcription_not_possible": False}
+BLANK_ANSWERS = pytest.mark.parametrize(
+    "blank",
+    [
+        answer(None),
+        answer("   \n"),
+        json.dumps({"image_analysis": "", **_FLAGS}),
+        json.dumps({"image_analysis": "", "transcription": [], **_FLAGS}),
+        "{}",
+    ],
+    ids=["null", "whitespace", "missing", "list", "empty-object"],
+)
+"""Schema answers without transcription text: null, blank, missing, a list."""
+
+
+@BLANK_ANSWERS
+async def test_a_blank_ok_rerun_keeps_the_earlier_text(
+    tmp_path: Path, transcriber: type[FakeTranscriber], blank: str
+) -> None:
+    stored = await store_document(tmp_path, ["ok", "ok"])
+    before = unit_rows(stored.db)
+    text = stored.output.read_bytes()
+    transcriber.raw = {page_name(1): blank}
+
+    result = await repair_module.repair_transcription(
+        spec_for(stored.output, "ok", indices="1"), Settings()
+    )
+
+    assert (result.repaired, result.failed) == (0, 1)
+    assert unit_rows(stored.db) == before
+    assert stored.output.read_bytes() == text
+
+
+async def test_a_page_given_text_after_planning_is_kept(
+    tmp_path: Path, transcriber: type[FakeTranscriber]
+) -> None:
+    stored = await store_document(tmp_path, ["ok", "failed"])
+    plan = repair_module.plan_repair(
+        spec_for(stored.output, "ok", "all_failures", indices="0,1"), Settings()
+    )
+    assert plan.failures == [0, 1]
+    async with open_store(stored.root) as store:
+        await store.begin_run("transcribe")
+        lease = await store.acquire(stored.doc_id)
+        assert lease is not None
+        await store.write_unit(
+            lease,
+            UnitResult(
+                kind="page",
+                idx=1,
+                status="done",
+                model=MODEL,
+                provider=PROVIDER,
+                content="Text from another run",
+                outcome="ok",
+                label=page_name(1),
+                source_index=1,
+            ),
+        )
+        await store.release(lease)
+    transcriber.texts = {page_name(0): None, page_name(1): None}
+
+    result = await repair_module.run_repair(plan)
+
+    assert (result.repaired, result.failed) == (0, 2)
+    assert [unit[1:4] for unit in unit_rows(stored.db)] == [
+        ("done", "ok", "Text of page 0"),
+        ("done", "ok", "Text from another run"),
+    ]
+
+
+async def test_ok_names_the_indices_of_no_stored_page(
+    tmp_path: Path, transcriber: type[FakeTranscriber]
+) -> None:
+    stored = await store_document(tmp_path, ["ok"])
+    plan = repair_module.plan_repair(
+        spec_for(stored.output, "ok", indices="0,999"), Settings()
+    )
+    assert plan.failures == [0]
+    assert any("--indices 999: no such stored page" in w for w in plan.warnings)
 
 
 async def test_the_recorded_detail_and_prompt_inputs_reach_the_transcriber(
@@ -457,6 +596,80 @@ async def test_a_batch_repair_submits_finalizes_and_renders_the_units(
     assert_no_side_files(tmp_path)
 
 
+async def test_a_batch_repair_with_ok_resubmits_only_the_chosen_page(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store_raw_records(monkeypatch)
+    stored = await store_document(tmp_path, ["ok", "ok", "ok"])
+
+    result = await repair_module.repair_transcription(
+        spec_for(stored.output, "ok", "batch", indices="1"), Settings()
+    )
+
+    assert (result.repaired, result.failed, result.selected) == (1, 0, 1)
+    ((custom_id, idx),) = rows(
+        stored.db, "SELECT custom_id, idx FROM submission_requests"
+    )
+    assert idx == 1
+    assert len(rows(stored.db, "SELECT 1 FROM responses")) == 4
+    assert [unit[3] for unit in unit_rows(stored.db)] == [
+        "Text of page 0",
+        f"text of {custom_id}",
+        "Text of page 2",
+    ]
+    assert stored.output.read_text(encoding="utf-8") == (
+        f"Text of page 0\ntext of {custom_id}\nText of page 2\n"
+    )
+
+
+async def test_a_failed_ok_batch_result_keeps_the_earlier_text(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store_raw_records(monkeypatch)
+    stored = await store_document(tmp_path, ["ok", "ok"])
+    before = unit_rows(stored.db)
+    text = stored.output.read_bytes()
+
+    def no_result(batch_id: str) -> None:
+        world.dropped.update(world.batches[batch_id].bodies)
+
+    world.hooks["accepted"] = no_result
+
+    result = await repair_module.repair_transcription(
+        spec_for(stored.output, "ok", "batch", indices="1"), Settings()
+    )
+
+    assert (result.repaired, result.failed, result.selected) == (0, 1, 1)
+    assert rows(stored.db, "SELECT status FROM submissions") == [("finalized",)]
+    assert unit_rows(stored.db) == before
+    assert stored.output.read_bytes() == text
+
+
+@BLANK_ANSWERS
+async def test_a_blank_ok_batch_result_keeps_the_earlier_text(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, blank: str
+) -> None:
+    store_raw_records(monkeypatch)
+    stored = await store_document(tmp_path, ["ok", "ok"])
+    before = unit_rows(stored.db)
+    text = stored.output.read_bytes()
+
+    def blank_result(batch_id: str) -> None:
+        for custom_id in world.batches[batch_id].bodies:
+            world.results[custom_id] = BatchResultItem(custom_id, True, blank)
+
+    world.hooks["accepted"] = blank_result
+
+    result = await repair_module.repair_transcription(
+        spec_for(stored.output, "ok", "batch", indices="1"), Settings()
+    )
+
+    assert (result.repaired, result.failed) == (0, 1)
+    assert rows(stored.db, "SELECT status FROM submissions") == [("finalized",)]
+    assert unit_rows(stored.db) == before
+    assert stored.output.read_bytes() == text
+
+
 async def test_a_batch_repair_stores_the_error_of_an_oversized_page(
     world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -512,23 +725,26 @@ class ApiError(Exception):
         self.status_code = status_code
 
 
+@pytest.mark.parametrize("rerun", [False, True], ids=["failed", "ok"])
 @pytest.mark.parametrize(
     ("error", "status"),
     [(ApiError(400), "failed"), (RuntimeError("connection lost"), "unresolved")],
 )
 async def test_a_batch_not_accepted_leaves_the_units_as_they_were(
-    world: World, tmp_path: Path, error: Exception, status: str
+    world: World, tmp_path: Path, error: Exception, status: str, rerun: bool
 ) -> None:
     world.errors[("openai", "submit")] = [error]
     stored = await store_document(tmp_path, ["ok", "failed"])
     before = unit_rows(stored.db)
     text = stored.output.read_bytes()
+    # --ok reruns page 0, which holds text; nothing new is stored for it.
+    flags, values = (("ok",), {"indices": "0"}) if rerun else ((), {})
 
     result = await repair_module.repair_transcription(
-        spec_for(stored.output, "batch"), Settings()
+        spec_for(stored.output, "batch", *flags, **values), Settings()
     )
 
-    assert (result.repaired, result.failed) == (0, 1)
+    assert (result.repaired, result.failed, result.exit_code) == (0, 1, 1)
     assert unit_rows(stored.db) == before
     assert stored.output.read_bytes() == text
     assert rows(stored.db, "SELECT status FROM submissions") == [(status,)]

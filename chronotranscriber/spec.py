@@ -211,9 +211,9 @@ AUDIO_API_PROVIDERS = ("openai", "google")
 CLASSIFY_UNITS = ("page", "document")
 """The units of the classify commands: ``classify pages`` and ``documents``."""
 CLASSIFY_TYPES = ("auto", "pdf", "images")
-REPAIR_CAUSES = ("api_error", "not_possible", "no_text", "skipped")
+REPAIR_CAUSES = ("api_error", "not_possible", "no_text", "skipped", "ok")
 FAILURE_CAUSES = ("api_error", "not_possible", "no_text")
-"""The causes of ``--all-failures``; a skipped page is no failure."""
+"""The causes of ``--all-failures``; a skipped page and an ok page are no failure."""
 
 DEFAULT_MODEL = "gpt-6-luna"
 DEFAULT_AUDIO_MODEL = "gpt-transcribe"
@@ -1246,15 +1246,19 @@ REPAIR_OPTIONS = OptionTable(
             "skipped",
             "transcribe pages the decision pre-pass skipped as without text",
         ),
+        _repair_flag(
+            "ok",
+            "transcribe again pages that hold text (outcome ok); needs --indices",
+        ),
         Option(
             "indices",
             "--indices",
             "0-based page indices (order in the item) among the selected "
-            "failures of one document: 0,5,12 or 3-7",
+            "pages of one document: 0,5,12 or 3-7",
             group="selection",
             type=_indices,
             metavar="LIST",
-            default_help="every selected failure",
+            default_help="every selected page",
             settable=False,
         ),
         *(_repair_shared(name) for name in _REPAIR_SHARED),
@@ -1693,10 +1697,10 @@ def repair_causes(flags: Mapping[str, Any]) -> tuple[str, ...]:
     causes = {name for name in ("not_possible", "no_text") if flags.get(name)}
     if flags.get("all_failures"):
         causes.update(FAILURE_CAUSES)
-    if flags.get("errors_only") or not (causes or flags.get("skipped")):
+    extra = {name for name in ("skipped", "ok") if flags.get(name)}
+    if flags.get("errors_only") or not (causes or extra):
         causes.add("api_error")
-    if flags.get("skipped"):
-        causes.add("skipped")
+    causes.update(extra)
     return tuple(cause for cause in REPAIR_CAUSES if cause in causes)
 
 
@@ -1706,23 +1710,36 @@ def resolve_repair(
     """Resolve repair options; settings defaults apply to the shared options.
 
     Without a cause flag, transcription errors are repaired. ``--indices``
-    narrows the selected failures to the given page indices.
+    narrows the selected pages to the given page indices; ``--ok``, which
+    selects pages that hold text, needs it.
 
     Raises:
         SpecError: A custom provider without an endpoint, a model prefix
-            that contradicts the provider, or a provider set above a model
-            of another provider.
+            that contradicts the provider, a provider set above a model
+            of another provider, or ``--ok`` without ``--indices``.
     """
     resolved = _resolve_table(REPAIR_OPTIONS, flags, defaults)
     _settle_provider(resolved)
     _check_model_level(resolved)
     values, sources = REPAIR_OPTIONS.by_targets(resolved)
-    cause_flags = ("errors_only", "not_possible", "no_text", "all_failures", "skipped")
+    cause_flags = (
+        "errors_only",
+        "not_possible",
+        "no_text",
+        "all_failures",
+        "skipped",
+        "ok",
+    )
     indices = flags.get("indices")
     selection = RepairSelection(
         causes=repair_causes(flags),
         indices=None if indices is None else _parse_indices(indices),
     )
+    if "ok" in selection.causes and selection.indices is None:
+        raise SpecError(
+            "--ok transcribes chosen pages again and needs --indices with their "
+            "0-based page indices"
+        )
     sources = {
         **sources,
         "selection.causes": _given_source(flags, cause_flags),
@@ -2002,16 +2019,18 @@ def _with_keywords(given: dict[str, Any]) -> dict[str, Any]:
 def repair_cause_flags(causes: Sequence[str]) -> dict[str, bool]:
     """Return the cause flags that spell *causes* on the command line."""
     wanted = set(causes)
-    skipped = {"skipped": True} if "skipped" in wanted else {}
-    failures = wanted - {"skipped"}
+    extra: dict[str, bool] = {
+        name: True for name in ("skipped", "ok") if name in wanted
+    }
+    failures = wanted - set(extra)
     if failures == set(FAILURE_CAUSES):
-        return {"all_failures": True, **skipped}
+        return {"all_failures": True, **extra}
     given: dict[str, bool] = {
         name: True for name in ("not_possible", "no_text") if name in failures
     }
-    if "api_error" in failures and (given or skipped):
+    if "api_error" in failures and (given or extra):
         given["errors_only"] = True
-    return {**given, **skipped}
+    return {**given, **extra}
 
 
 def to_argv(spec: CommandSpec, defaults: Mapping[str, Any] | None = None) -> list[str]:

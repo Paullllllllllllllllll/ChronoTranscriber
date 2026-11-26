@@ -1,5 +1,13 @@
 # Changelog
 
+- **v1.15.0** (26 November 2026) -- `repair --ok --indices LIST` transcribes the
+  chosen pages of a finished document again in the same store, also where they
+  already hold text, synchronously or with `--batch`, and renders the document
+  again. A chosen page keeps its text, its outcome and its place in the rendered
+  file until an answer with text replaces it: a failed call, a blank answer, a
+  rejected batch and an error result leave it as it was and count as a failed
+  attempt. `--ok` needs `--indices`, names every requested index that is no
+  stored page, and changes no table of the store.
 - **v1.14.1** (25 November 2026) -- The capability table no longer lists Flex
   processing for gpt-6.2-sol and gpt-6.2-astra. OpenAI publishes no Flex price
   for them and its API refuses `service_tier=flex`, so a run with the `flex`

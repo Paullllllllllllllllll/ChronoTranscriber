@@ -683,6 +683,14 @@ ROWS = [
         command="repair",
     ),
     _row(
+        "ok",
+        "--ok",
+        "--indices",
+        "4",
+        sets={"selection.causes": ("ok",), "selection.indices": (4,)},
+        command="repair",
+    ),
+    _row(
         "indices",
         "--indices",
         "12,0,3-5",

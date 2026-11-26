@@ -186,6 +186,15 @@ def test_missing_input_is_an_error_and_repair_takes_the_current_directory() -> N
     assert resolve_repair({}).spec.input == Path(".")
 
 
+def test_repair_ok_selects_pages_with_text_and_needs_indices() -> None:
+    chosen = parse_repair(["--ok", "--indices", "4"]).selection
+    assert (chosen.causes, chosen.indices) == (("ok",), (4,))
+    every = parse_repair(["--ok", "--all-failures", "--indices", "4"]).selection
+    assert every.causes == ("api_error", "not_possible", "no_text", "ok")
+    with pytest.raises(SpecError, match="--ok .* needs --indices"):
+        resolve_repair({"ok": True})
+
+
 def test_empty_formats_are_an_error() -> None:
     with pytest.raises(SpecError, match="formats"):
         resolve_spec({"input": Path("x"), "formats": ()})

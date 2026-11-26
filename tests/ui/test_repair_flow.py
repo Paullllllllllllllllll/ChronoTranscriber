@@ -24,7 +24,7 @@ from rich.console import Console
 
 from chronotranscriber import ext
 from chronotranscriber.batch import repair as repair_module
-from chronotranscriber.common.testing import KEEP, ScriptedPrompter
+from chronotranscriber.common.testing import KEEP, ScriptedPrompter, ScriptError
 from chronotranscriber.common.wizard import (
     BACK,
     SETTINGS_LEGEND,
@@ -192,10 +192,19 @@ def ask_failures(answers: Sequence[Any]) -> tuple[State, ScriptedPrompter]:
 def test_the_failure_types_spell_the_cause_flags_of_the_spec(
     causes: list[str],
 ) -> None:
-    state, _prompter = ask_failures([causes, ""])
-    assert state.answers == repair_cause_flags(causes)
+    # Pages with text are chosen by index only.
+    indices = {"indices": "0"} if "ok" in causes else {}
+    state, _prompter = ask_failures([causes, indices.get("indices", "")])
+    assert state.answers == {**repair_cause_flags(causes), **indices}
     assert repair_ui.cause_flags(causes) == repair_cause_flags(causes)
     assert repair_ui.selected_causes(state) == tuple(causes)
+
+
+def test_pages_with_text_need_their_indices() -> None:
+    with pytest.raises(ScriptError, match="chosen by index"):
+        ask_failures([["ok"], ""])
+    state, _prompter = ask_failures([["ok"], "4"])
+    assert state.answers == {"ok": True, "indices": "4"}
 
 
 def test_an_empty_failure_choice_is_asked_again() -> None:
@@ -241,6 +250,27 @@ def test_run_is_withheld_when_the_repair_cannot_be_planned(
     assert review.withheld is not None and "OPENAI_API_KEY" in review.withheld
     assert "   Run" not in prompter.lines
     assert "Run unavailable:" in prompter.transcript
+
+
+@pytest.mark.parametrize(("indices", "offered"), [("1", True), ("0,7", False)])
+def test_run_is_offered_for_ok_only_when_a_page_is_chosen(
+    tmp_path: Path,
+    session: Session,
+    transcriber: type[FakeTranscriber],
+    indices: str,
+    offered: bool,
+) -> None:
+    document = stored(tmp_path, ["failed", "ok"])
+
+    _outcome, state, _prompter = session_of(
+        session, script(document.output, ["ok"], indices, start="quit")
+    )
+
+    review = repair_ui.flow().review(state, session)
+    assert (review.withheld is None) is offered
+    if not offered:
+        assert review.withheld == repair_module.NOTHING_CHOSEN
+        assert any("--indices 7: no such stored page" in note for note in review.notes)
 
 
 def test_a_plan_error_exits_2_without_startup(

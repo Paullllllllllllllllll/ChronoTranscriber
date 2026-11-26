@@ -1,4 +1,4 @@
-# ChronoTranscriber v1.14.1
+# ChronoTranscriber v1.15.0
 
 <img src="assets/logo.svg" alt="ChronoTranscriber logo" width="64" align="right">
 
@@ -214,7 +214,8 @@ is the transcription model.
 | `--no-text` | repair pages marked no transcribable text | | no |
 | `--all-failures` | repair every failure cause | | no |
 | `--skipped` | transcribe pages the decision pre-pass skipped as without text | | no |
-| `--indices LIST` | 0-based page indices (order in the item) among the selected failures of one document: 0,5,12 or 3-7 | every selected failure | no |
+| `--ok` | transcribe again pages that hold text (outcome ok); needs --indices | | no |
+| `--indices LIST` | 0-based page indices (order in the item) among the selected pages of one document: 0,5,12 or 3-7 | every selected page | no |
 | `--model NAME` | model name; a provider: prefix (anthropic:NAME) selects the provider | gpt-6-luna | yes |
 | `--batch`, `--no-batch` | submit the repairs to the provider's batch API | off | yes |
 | `--dry-run` | plan without API calls or writes | | no |
@@ -1055,6 +1056,29 @@ document whose other done pages were transcribed under another schema than the
 repair's is refused (see [Resume](#resume)); pass the earlier schema with
 `--schema` to repair it.
 
+A page that holds wrong text is transcribed again in its store with `--ok`,
+which selects pages whose outcome is `ok` and needs `--indices` (without it the
+command exits 2). An index is the page's 0-based position in its document, the
+`order_index` of `page_text`, so pages 5 and 18 of a PDF are 4 and 17:
+
+```bash
+chronotranscriber repair --input out/book-1a2b3c4d/book.txt --ok --indices 4,17
+```
+
+Adding `--all-failures --skipped` takes the named pages whatever their outcome,
+and an index that names no stored page is left out with a warning. A page that
+holds text keeps its text, outcome and response until the repair, or the `batch
+check` that finalizes its batch, stores a new answer with text; an answer
+without text is recorded in `page_attempts` and replaces nothing. The repair
+transcribes the pages synchronously or with `--batch`, counts as repaired only
+the pages it stored anew, and renders the document again. As in every repair, a
+rendered file changed outside the tool is kept and one that cannot be replaced
+stays stale, without changing the exit code; `render` replaces a stale file and
+`render --force` a changed one.
+The pages are rendered from the recorded input, which must be unchanged: an
+image replaced in the folder or an edited PDF changes the input identity, and
+the repair is refused like a resume (see [Resume](#resume)).
+
 ## Resume
 
 Resume is the default and reads only the store; a dry run shows each item's state.
@@ -1072,7 +1096,8 @@ Besides the reset its option row describes, `--force` deletes the units another
 method stored (for example the `text` units of `native`), and with `--pages` it
 leaves the document partial. A resume with another model proceeds with a warning,
 and each unit records its model. `repair` transcribes failed units again without
-a rerun.
+a rerun, and with `--ok --indices` chosen pages that hold text (see
+[Repair](#repair)).
 
 Every document records the identity of its input: a file's SHA-256, or for an
 image folder the SHA-256 of its images in page order, each with its file name and

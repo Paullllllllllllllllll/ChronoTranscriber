@@ -9,7 +9,8 @@ no database records as an input names every document of the databases at
 or below it. For each document the plan selects the page units of the
 chosen failure causes (a transcription error is a failed unit;
 ``not_possible`` and ``no_text`` are their outcomes; ``--skipped`` selects
-the pages the decision pre-pass skipped), narrowed by
+the pages the decision pre-pass skipped and ``--ok`` the pages that hold
+text), narrowed by
 ``--indices`` (page indices; one document only), leaves out the units an
 open or unresolved batch submission holds, picks the image settings the
 pages were rendered with, resolves the schema, prompt and context and checks
@@ -54,6 +55,7 @@ from chronotranscriber.batch.finalize import (
     FINALIZED_OUTCOME,
     delete_provider_files,
     finalize_submission,
+    transcribed_field,
 )
 from chronotranscriber.batch.submit import (
     BatchSubmissionError,
@@ -161,8 +163,9 @@ CAUSE_OUTCOMES: Mapping[str, str] = {
     "not_possible": "not_possible",
     "no_text": "no_text",
     "skipped": "skipped_no_text",
+    "ok": "ok",
 }
-"""The unit outcome each failure cause of ``--errors-only`` and its kin selects."""
+"""The unit outcome each cause of ``--errors-only`` and its kin selects."""
 
 
 class RepairPlanError(Exception):
@@ -345,6 +348,7 @@ class RepairPlan:
 
 
 NOTHING_TO_REPAIR = "No failed pages detected matching your criteria."
+NOTHING_CHOSEN = "None of the specified indices names a page of the selected outcomes."
 REFUSED_REPAIR = (
     "No page was repaired: each document with selected pages was refused, as "
     "the warnings say."
@@ -521,6 +525,25 @@ def _selected(unit: UnitRow, causes: Iterable[str]) -> bool:
     return False
 
 
+def _absent_indices(indices: Sequence[int], units: Sequence[UnitRow]) -> list[str]:
+    """Return a warning naming the *indices* that are no stored page position."""
+    positions = {unit.idx for unit in units if unit.kind == KIND_PAGE}
+    absent = [index for index in indices if index not in positions]
+    if not absent:
+        return []
+    last = max(positions, default=None)
+    held = "no page" if last is None else f"pages 0 to {last}"
+    return [
+        f"--indices {', '.join(map(str, absent))}: no such stored page (the "
+        f"document holds {held}); these indices are left out."
+    ]
+
+
+def _holds_text(unit: UnitRow) -> bool:
+    """Whether *unit* holds text that a rerun keeps until it is replaced."""
+    return unit.status == "done" and unit.outcome == "ok"
+
+
 def _select(
     spec: RepairSpec, units: Sequence[UnitRow], blocked: set[Any]
 ) -> tuple[list[UnitRow], str | None, list[str]]:
@@ -528,23 +551,30 @@ def _select(
     causes = spec.selection.causes
     failures = [unit for unit in units if _selected(unit, causes)]
     warnings: list[str] = []
-    others = [unit for unit in failures if unit.kind != KIND_PAGE]
+    others = [
+        unit for unit in failures if unit.kind != KIND_PAGE and unit.outcome != "ok"
+    ]
     if others:
         kinds = ", ".join(sorted({unit.kind for unit in others}))
         warnings.append(
             f"{len(others)} failed unit(s) of kind {kinds} are not pages and are "
             "left out; transcribe the item again with --retry-errors."
         )
+    rerun = "ok" in causes
+    if rerun and spec.selection.indices is not None:
+        warnings += _absent_indices(spec.selection.indices, units)
     failures = [unit for unit in failures if unit.kind == KIND_PAGE]
     if not failures:
-        return [], NOTHING_TO_REPAIR, warnings
+        return [], NOTHING_CHOSEN if rerun else NOTHING_TO_REPAIR, warnings
     if spec.selection.indices is not None:
         wanted = set(spec.selection.indices)
         failures = [unit for unit in failures if unit.idx in wanted]
         if not failures:
             return (
                 [],
-                "None of the specified indices matched detected failures.",
+                NOTHING_CHOSEN
+                if rerun
+                else "None of the specified indices matched detected failures.",
                 warnings,
             )
     held = [unit for unit in failures if unit.key in blocked]
@@ -1069,9 +1099,59 @@ class _DetailedTranscriber:
         )
 
 
+class _KeptAnswers:
+    """Fails a JSON or schema answer for a kept page without transcription text.
+
+    The pages named by *labels* hold text (``--ok``); an answer whose
+    ``transcription`` is missing or no non-blank string becomes an error
+    result, so the page keeps its text. The attempt is already recorded.
+    """
+
+    def __init__(self, inner: Any, labels: frozenset[str]) -> None:
+        self.inner = inner
+        self.labels = labels
+
+    async def transcribe_image_from_base64(
+        self, image_base64: str, mime_type: str, *, label: str | None = None
+    ) -> dict[str, Any]:
+        result: dict[str, Any] = await self.inner.transcribe_image_from_base64(
+            image_base64, mime_type, label=label
+        )
+        answer = str(result.get("output_text") or "")
+        kept = label in self.labels and not result.get("error")
+        if kept and transcribed_field(answer) is None:
+            error = "the answer holds no transcription text"
+            return {**result, "output_text": "", "error": error}
+        return result
+
+
 async def _stream(pages: Sequence[PageImage]) -> AsyncIterator[PageImage]:
     for page in pages:
         yield page
+
+
+@dataclass(frozen=True)
+class _KeepingHandle(DocumentHandle):
+    """A document handle that replaces the pages in *keep* only with text.
+
+    The pages of *keep* held text before the repair (``--ok``); a result
+    without text is not written over them, so their earlier text, outcome
+    and response stay in effect while the failed attempt stays recorded.
+    """
+
+    keep: frozenset[int] = frozenset()
+
+    async def write(self, idx: int, **fields: Any) -> None:
+        """Commit unit *idx*, unless it is kept and the result holds no text.
+
+        A blank answer counts as no text.
+        """
+        holds = (fields.get("status"), fields.get("outcome")) == ("done", "ok")
+        if idx in self.keep and not (
+            holds and str(fields.get("content") or "").strip()
+        ):
+            return
+        await super().write(idx, **fields)
 
 
 @dataclass
@@ -1083,7 +1163,7 @@ class _Session:
 
     plan: RepairPlan
     store: Store
-    handle: DocumentHandle
+    handle: _KeepingHandle
     events: RunEvents
     clients: BatchClients | None = None
     usage: UsageTotals = field(default_factory=UsageTotals)
@@ -1098,6 +1178,11 @@ class _Session:
     def idxs(self) -> list[int]:
         return [unit.idx for unit in self.plan.units]
 
+    @property
+    def cleared(self) -> list[int]:
+        """The selected pages returned to pending first: those without text."""
+        return [idx for idx in self.idxs if idx not in self.handle.keep]
+
     def warn(self, message: str) -> None:
         logger.warning(message)
         self.events.warning(message)
@@ -1106,10 +1191,10 @@ class _Session:
         """Transcribe *pages* one call each; return True (units were written).
 
         A stopped run is kept in :attr:`stopped`; the pages not written stay
-        pending.
+        pending, or keep their earlier text.
         """
         plan = self.plan
-        await self.handle.reset(self.idxs)
+        await self.handle.reset(self.cleared)
         env = CallEnv.create(plan.settings, self.events)
         transcriber = PageTranscriber(
             plan.spec.model,
@@ -1128,6 +1213,11 @@ class _Session:
         client: Any = (
             _DetailedTranscriber(transcriber, options) if options else transcriber
         )
+        if plan.spec.model.response_format != "text":
+            kept = frozenset(
+                page.image_name for page in pages if page.index in self.handle.keep
+            )
+            client = _KeptAnswers(client, kept) if kept else client
         try:
             await run_unit_stream(
                 self.handle,
@@ -1148,12 +1238,15 @@ class _Session:
         return True
 
     async def _record_pages(self, pages: Sequence[PageImage]) -> None:
-        """Return the submitted units to pending with their new provenance."""
+        """Return the submitted units to pending with their new provenance.
+
+        Pages that hold text keep it until the batch result replaces it.
+        """
         handle = self.handle
-        await handle.reset(self.idxs)
+        await handle.reset(self.cleared)
         for page in pages:
             provenance = page.provenance()
-            if not provenance:
+            if not provenance or page.index in handle.keep:
                 continue
             await self.store.write_unit(
                 handle.lease,
@@ -1274,8 +1367,14 @@ class _Session:
         return finalized or ([] if oversized else None)
 
     async def _fail_oversized(self, errors: Mapping[UnitKey, str]) -> None:
-        """Store the pages whose request is too large as failed with the error."""
+        """Store the pages whose request is too large as failed with the error.
+
+        A page that holds text keeps it.
+        """
         handle = self.handle
+        errors = {
+            key: text for key, text in errors.items() if key.idx not in handle.keep
+        }
         await fail_oversized(
             self.store, errors, model=handle.model, provider=handle.provider
         )
@@ -1295,14 +1394,16 @@ class _Session:
         return (*report.written, *report.unchanged)
 
     def count(self, result: RepairResult) -> None:
+        """Count the selected pages this repair stored with text as repaired."""
         wanted = set(self.idxs)
         units = [
             unit
             for unit in self.store.units(self.handle.doc_id, kind=self.handle.kind)
             if unit.idx in wanted
         ]
+        run_id = self.store.run_id
         repaired = sum(
-            1 for unit in units if unit.status == "done" and unit.outcome == "ok"
+            1 for unit in units if _holds_text(unit) and unit.run_id == run_id
         )
         result.repaired = repaired
         result.failed = len(wanted) - repaired
@@ -1322,6 +1423,19 @@ def _writer_options(events: RunEvents) -> WriterOptions:
         )
 
     return WriterOptions(on_busy=on_busy)
+
+
+def _kept(store: Store, doc_id: int, units: Sequence[UnitRow]) -> frozenset[int]:
+    """Return the selected pages that hold text, read again under the lease.
+
+    A page another run gave text since planning is kept as well.
+    """
+    chosen = {unit.idx for unit in units}
+    return frozenset(
+        row.idx
+        for row in store.units(doc_id, kind=KIND_PAGE)
+        if row.idx in chosen and _holds_text(row)
+    )
 
 
 async def _repair(
@@ -1371,13 +1485,14 @@ async def _repair(
     session = _Session(
         replace(plan, units=units),
         store,
-        DocumentHandle(
+        _KeepingHandle(
             store,
             document.doc_id,
             document.name,
             lease,
             model=plan.spec.model.model,
             provider=plan.spec.model.provider,
+            keep=_kept(store, document.doc_id, units),
         ),
         events,
     )

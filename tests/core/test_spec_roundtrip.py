@@ -169,12 +169,11 @@ def _transcribe(rng: random.Random) -> RunSpec:
 
 def _repair(rng: random.Random) -> RepairSpec:
     causes = tuple(c for c in REPAIR_CAUSES if rng.random() < 0.5)
+    # --ok selects pages by index only.
+    indices = rng.choice([None, (0,), (3, 4, 5, 9)][("ok" in causes) :])
     return RepairSpec(
         input=rng.choice(_PATHS),
-        selection=RepairSelection(
-            causes=causes or ("api_error",),
-            indices=rng.choice([None, (0,), (3, 4, 5, 9)]),
-        ),
+        selection=RepairSelection(causes=causes or ("api_error",), indices=indices),
         prompt=_prompt(rng),
         model=_model(rng, PROVIDERS),
         images=_images(rng),

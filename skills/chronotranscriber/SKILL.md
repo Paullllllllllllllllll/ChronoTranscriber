@@ -98,5 +98,7 @@ uv --directory <clone> run chronotranscriber <command> --input <absolute path> [
   same `--output` and `--layout` as the transcription to match the document names;
   a document answer concerns the whole document.
 - `chronotranscriber.sqlite` in each output root holds every unit and provider
-  response. Remove documents from it with `drop` (dry run first), and read it
-  read-only through the views in README, Store.
+  response. Remove documents from it with `drop` (dry run first), transcribe
+  chosen pages of a document again in it with `repair --ok --indices`
+  ([REFERENCE.md](REFERENCE.md)), and read it read-only through the views in
+  README, Store.

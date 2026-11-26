@@ -783,8 +783,8 @@ def repair_reasoning_defaults(ws: Workspace) -> Script:
     defaults = {"reasoning_effort": "low", "service_tier": "priority"}
     answers = [
         str(ws.transcription),
-        ["api_error", "not_possible", "no_text", "skipped"],
-        KEEP,
+        ["api_error", "not_possible", "no_text", "skipped", "ok"],
+        "0",
         "openai",
         "gpt-5.6-terra",
         "medium",

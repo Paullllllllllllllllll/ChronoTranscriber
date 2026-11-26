@@ -89,8 +89,8 @@ Exit codes:
        dry run that planned, also without API keys
   1    a selected page stayed unrepaired, or the repair work failed
   2    usage or configuration error: a path no store records, a database
-       the store refuses, --indices with several documents, or an unset
-       API key variable
+       the store refuses, --indices with several documents, --ok without
+       --indices, or an unset API key variable
   3    the provider serves no further calls of this run; the pages left
        stay pending
   130  interrupted (Ctrl+C or Ctrl+Break)
@@ -103,6 +103,9 @@ Examples:
   Repair every failure cause of the documents below a folder through the
   batch API:
     chronotranscriber repair --input out --all-failures --batch
+  Transcribe pages 5 and 18 of a finished document again (0-based indices):
+    chronotranscriber repair --input out/book-1a2b3c4d/book.txt --ok
+      --indices 4,17
 """
 )
 

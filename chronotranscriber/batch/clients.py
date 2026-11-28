@@ -44,6 +44,7 @@ from chronotranscriber.common.capture import (
     capture_attempt,
     capture_hooks,
 )
+from chronotranscriber.common.http_timeouts import build_httpx_timeout
 from chronotranscriber.common.retry import RetryHooks, call_with_retry
 from chronotranscriber.common.usage import Usage
 from chronotranscriber.llm.retrying import AttemptDecisions
@@ -135,6 +136,17 @@ class BatchClients:
                 connect_timeout=timeouts.connect,
                 event_hooks=capture_hooks(),
             )
+            # The shared factory sets only the read and connect phases; a file
+            # upload also needs the write phase of the settings.
+            if hasattr(client, "with_options"):
+                client = client.with_options(
+                    timeout=build_httpx_timeout(
+                        timeouts.request,
+                        connect=timeouts.connect,
+                        write=timeouts.write,
+                        pool=timeouts.pool,
+                    )
+                )
             self._clients[cache_key] = client
         return client
 

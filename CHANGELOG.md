@@ -1,5 +1,9 @@
 # Changelog
 
+- **v1.15.1** (28 November 2026) -- The batch clients send with every phase of the
+  settings' `timeouts`: the write and pool timeouts were left at 30 seconds, so an
+  upload of a large batch part over a slow line timed out whatever
+  `timeouts.write` said. The example settings say what the write timeout bounds.
 - **v1.15.0** (26 November 2026) -- `repair --ok --indices LIST` transcribes the
   chosen pages of a finished document again in the same store, also where they
   already hold text, synchronously or with `--batch`, and renders the document

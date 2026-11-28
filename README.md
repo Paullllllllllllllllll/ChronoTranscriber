@@ -1,4 +1,4 @@
-# ChronoTranscriber v1.15.0
+# ChronoTranscriber v1.15.1
 
 <img src="assets/logo.svg" alt="ChronoTranscriber logo" width="64" align="right">
 
@@ -521,7 +521,8 @@ endpoints: {}
 #    supports_schema: false  # the API enforces JSON schemas
 
 # HTTP timeouts in seconds. request is the read timeout; 900 s suits the
-# OpenAI flex tier, which may queue requests.
+# OpenAI flex tier, which may queue requests. write bounds each send, also
+# of a batch upload: raise it where large parts go up a slow line.
 timeouts:
   request: 900
   connect: 10

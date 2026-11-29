@@ -1,5 +1,14 @@
 # Changelog
 
+- **v1.16.0** (29 November 2026) -- PyMuPDF moves from 1.28.2 to 2.2, and the
+  requirement becomes `PyMuPDF>=2.2,<3`. PyMuPDF 2.0 fixes CVE-2026-82035, a path
+  traversal in the font extraction of its command line, for which the 1.x line has
+  no fixed release; ChronoTranscriber never calls that path. PyMuPDF 2.x requires
+  new packages, so the lockfile adds pymupdf-layout, pymupdf4llm, psutil and
+  tabulate; it already held numpy, onnxruntime and networkx. Its MuPDF rounds
+  pixmap edges outward, so a PDF page whose rendered width falls just above a
+  whole pixel comes out one pixel wider; the model size caps still hold. No source
+  change.
 - **v1.15.1** (28 November 2026) -- The batch clients send with every phase of the
   settings' `timeouts`: the write and pool timeouts were left at 30 seconds, so an
   upload of a large batch part over a slow line timed out whatever

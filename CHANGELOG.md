@@ -1,5 +1,13 @@
 # Changelog
 
+- **v1.17.0** (6 December 2026) -- Upgraded dependencies within their current majors
+  and raised the matching floors: `langchain-core` 1.9.1, `langchain-openai` 1.8.7,
+  `langchain-anthropic` 1.9.0, `lxml` 6.2.1, `numpy` 2.5.5, `pydantic` 2.14.4, `PyYAML`
+  6.0.4 and `httpx` 0.29.0, plus the dev tools `coverage` 7.18.0, `pytest-asyncio`
+  1.5.0, `ruff` 0.17.6 and `types-PyYAML` 6.0.12.20261122. No dependency was removed.
+  The major releases of `anthropic` (2.x), `google-genai` (3.x), `openai` (3.x) and
+  `opencv-python` (5.x) are held, and `langchain-google-genai` stays at 4.4.3 because
+  4.5 requires `google-genai` 3.x.
 - **v1.16.0** (29 November 2026) -- PyMuPDF moves from 1.28.2 to 2.2, and the
   requirement becomes `PyMuPDF>=2.2,<3`. PyMuPDF 2.0 fixes CVE-2026-82035, a path
   traversal in the font extraction of its command line, for which the 1.x line has

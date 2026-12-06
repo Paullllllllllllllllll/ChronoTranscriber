@@ -590,6 +590,7 @@ class TestGoogle:
             "max_tokens": 32768,
             "timeout": None,
             "max_retries": 0,
+            "vertexai": False,
         }
 
     def test_a_non_audio_model_is_refused(self) -> None:

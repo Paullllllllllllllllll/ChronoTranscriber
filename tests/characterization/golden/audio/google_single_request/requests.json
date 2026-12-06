@@ -61,7 +61,8 @@
         "max_tokens": 32768,
         "model": "gemini-3.6-flash",
         "timeout": null,
-        "top_k": null
+        "top_k": null,
+        "vertexai": false
       },
       "provider": "google"
     }

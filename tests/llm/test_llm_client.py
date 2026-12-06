@@ -155,6 +155,17 @@ def test_google_ids_from_the_model_flag_reach_the_google_client(
     assert type(model) is ChatGoogleGenerativeAI
 
 
+def test_google_models_use_the_developer_api_and_refuse_vertex(
+    keys: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = model_spec("gemini-3-flash", "google")
+    model: Any = build_chat_model(spec, settings())
+    assert model._use_vertexai is False
+    monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", "true")
+    with pytest.raises(ValueError, match="Unset GOOGLE_GENAI_USE_VERTEXAI"):
+        build_chat_model(spec, settings())
+
+
 def test_an_explicit_prefix_still_wins_over_detection() -> None:
     spec = parse(["--input", "x", "--model", "openrouter:google/gemma-3-27b-it"])
     assert spec.model.provider == "openrouter"

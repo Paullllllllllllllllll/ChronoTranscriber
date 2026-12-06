@@ -1,5 +1,16 @@
 # Changelog
 
+- **v1.19.2** (6 December 2026) -- Upgraded `filelock` from 4.2.4 to 4.3.3 in
+  `uv.lock`, within its current major, for the 30 advisories against releases before
+  4.3.0: GHSA-22wc-j8c9-7gxg, GHSA-386w-3w6q-9c53, GHSA-57mc-wxv7-332q,
+  GHSA-5qxg-3g64-7g62, GHSA-69rv-9gxw-r2jh, GHSA-6hxh-7x44-pwfg, GHSA-6w8w-m5rc-xhvp,
+  GHSA-7mx6-8qvh-pvc4, GHSA-8f2v-28m2-26xx, GHSA-8gxc-gmm5-cjc4, GHSA-c7vg-7rqj-fjhq,
+  GHSA-cx2x-xp53-fq3w, GHSA-f37p-fqrx-f498, GHSA-f65c-c2qh-wf3m, GHSA-fff3-xpx8-wvvv,
+  GHSA-fmp2-7mgr-gp5h, GHSA-gqj6-5294-r46r, GHSA-gvhc-qmqx-22pq, GHSA-h4mc-mqxc-5vrm,
+  GHSA-hjx8-83j4-9x3q, GHSA-j77v-qg7h-37qr, GHSA-jcf5-mpj4-xfg8, GHSA-jcqr-c9r9-vgjh,
+  GHSA-jw9g-h6rh-jp8v, GHSA-q5j8-xrw5-8mhf, GHSA-qg3h-xpfc-449f, GHSA-qhq2-c99f-cqjv,
+  GHSA-v72p-9mx4-gh3c, GHSA-vggp-mrgc-7g8j and GHSA-x3f4-g3q6-f985. The package
+  arrives through `huggingface-hub` in the `audio` extra. No source change.
 - **v1.19.1** (6 December 2026) -- The Google clients now state the setup they
   support, the Gemini Developer API with an API key sent through `httpx2`. Batch and
   chat clients pass `vertexai=False`, and both refuse `GOOGLE_GENAI_HTTP_CLIENT=httpx`

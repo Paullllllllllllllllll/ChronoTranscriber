@@ -27,7 +27,7 @@ from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-import httpx
+import httpx2
 
 from chronotranscriber.common.decisions import MalformedAnswer
 from chronotranscriber.common.native import changed_image_settings
@@ -258,7 +258,7 @@ class LlmTranscriber:
 
         try:
             decisions = await decider.classify(handle.name, images())
-        except (httpx.HTTPError, MalformedAnswer, OSError) as exc:
+        except (httpx2.HTTPError, MalformedAnswer, OSError) as exc:
             self.job.events.warning(
                 f"The decision pre-pass failed for '{handle.name}' ({exc}); "
                 "its pages are transcribed without it."

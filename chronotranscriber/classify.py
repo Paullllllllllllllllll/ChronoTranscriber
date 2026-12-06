@@ -51,7 +51,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Final
 
-import httpx
+import httpx2
 
 from chronotranscriber import ext
 from chronotranscriber.common.classifiers import (
@@ -161,7 +161,7 @@ DOCUMENT_LOCATOR: Final = "document"
 
 _CLASSIFIED_TYPES: Final = ("pdf", "images")
 
-_ASK_ERRORS: Final = (httpx.HTTPError, MalformedAnswer, OSError, ValueError)
+_ASK_ERRORS: Final = (httpx2.HTTPError, MalformedAnswer, OSError, ValueError)
 """Errors of one request that fail its units and leave the item's others."""
 
 

@@ -33,7 +33,7 @@ from collections.abc import AsyncIterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
-import httpx
+import httpx2
 from PIL import Image as PILImage
 
 from chronotranscriber import ext
@@ -135,7 +135,7 @@ class DecisionModel:
         variables = ext.key_variables(self.dialect, kind=KIND, settings=settings)
         if variables and not any(os.environ.get(name) for name in variables):
             raise OSError(f"the decision model needs the key variable {variables[0]}")
-        self._http = httpx.AsyncClient(
+        self._http = httpx2.AsyncClient(
             timeout=settings.decisions.timeout_s, event_hooks=async_capture_hooks()
         )
         self._clients: dict[str, DecisionClient] = {}
@@ -276,7 +276,7 @@ class PageDecider(DecisionModel):
 
         Raises:
             MalformedAnswer: An answer does not fit its question.
-            httpx.HTTPError: A request failed after the retries.
+            httpx2.HTTPError: A request failed after the retries.
             RunStopped: The provider serves no further calls of this run.
         """
         decisions: list[PageDecision] = []

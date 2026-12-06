@@ -227,7 +227,7 @@ class TestOpenAIConstruction:
         assert kwargs["api_key"] == "sk-test-audio"
 
     def test_the_timeout_is_per_phase(self) -> None:
-        import httpx
+        import httpx2 as httpx
 
         _openai(env=_env(timeouts=Timeouts(request=600.0)))
         timeout = _FakeAsyncOpenAI.instances[-1].init_kwargs["timeout"]

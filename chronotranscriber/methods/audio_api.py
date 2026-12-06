@@ -28,7 +28,7 @@ retried by :func:`~chronotranscriber.common.retry.call_with_retry` with the
 retry policy of the settings: the attempt builds the client for its key
 variable, ``commit`` records the usage of a response and ``on_error``
 decides what follows a failure. The usage is added to the run's totals
-under the ``audio`` role. The client's httpx client carries the capture
+under the ``audio`` role. The client's httpx2 client carries the capture
 hooks, and each attempt is recorded as
 :class:`~chronotranscriber.llm.caller.HttpAttempt` describes.
 """

@@ -212,7 +212,7 @@ class BatchClients:
     def close(self) -> None:
         """Close the SDK clients built so far and forget them; never raises.
 
-        A client without a ``close`` method has its httpx client closed.
+        A client without a ``close`` method has its httpx2 client closed.
         """
         clients, self._clients = list(self._clients.values()), {}
         for client in clients:

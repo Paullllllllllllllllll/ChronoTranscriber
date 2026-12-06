@@ -184,6 +184,7 @@
             "type": "text"
           }
         ],
+        "diagnostics": null,
         "id": "msg_fake0001",
         "model": "claude-sonnet-4-6",
         "role": "assistant",
@@ -200,7 +201,8 @@
           "output_tokens": 400,
           "output_tokens_details": null,
           "server_tool_use": null,
-          "service_tier": null
+          "service_tier": null,
+          "speed": null
         }
       },
       "type": "succeeded"
@@ -364,6 +366,7 @@
             "type": "text"
           }
         ],
+        "diagnostics": null,
         "id": "msg_fake0002",
         "model": "claude-sonnet-4-6",
         "role": "assistant",
@@ -380,7 +383,8 @@
           "output_tokens": 400,
           "output_tokens_details": null,
           "server_tool_use": null,
-          "service_tier": null
+          "service_tier": null,
+          "speed": null
         }
       },
       "type": "succeeded"
@@ -544,6 +548,7 @@
             "type": "text"
           }
         ],
+        "diagnostics": null,
         "id": "msg_fake0003",
         "model": "claude-sonnet-4-6",
         "role": "assistant",
@@ -560,7 +565,8 @@
           "output_tokens": 400,
           "output_tokens_details": null,
           "server_tool_use": null,
-          "service_tier": null
+          "service_tier": null,
+          "speed": null
         }
       },
       "type": "succeeded"

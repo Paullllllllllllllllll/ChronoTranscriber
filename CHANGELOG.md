@@ -1,5 +1,8 @@
 # Changelog
 
+- **v1.20.0** (20 December 2026) -- The capability table adds OpenAI's
+  gpt-6.3-astra with the reasoning efforts `low` to `max` and structured outputs but
+  no Flex processing, and the wizard lists it among its model suggestions.
 - **v1.19.2** (6 December 2026) -- Upgraded `filelock` from 4.2.4 to 4.3.3 in
   `uv.lock`, within its current major, for the 30 advisories against releases before
   4.3.0: GHSA-22wc-j8c9-7gxg, GHSA-386w-3w6q-9c53, GHSA-57mc-wxv7-332q,

@@ -1,4 +1,4 @@
-# ChronoTranscriber v1.19.2
+# ChronoTranscriber v1.20.0
 
 <img src="assets/logo.svg" alt="ChronoTranscriber logo" width="64" align="right">
 
@@ -705,7 +705,7 @@ the listed mini, nano and pro variants, o3, o4-mini); other models get no tier,
 with one warning per run. An effort a model does not document becomes the next
 level it does, or its highest, with one warning per run: for example `none` and
 `minimal` become `low`
-on gpt-6-astra, gpt-6.1-sol, gpt-6.2-sol and gpt-6.2-astra, and Gemini
+on gpt-6-astra, gpt-6.1-sol, gpt-6.2-sol, gpt-6.2-astra and gpt-6.3-astra, and Gemini
 `minimal` becomes `low` on Gemini 3.1 Pro and 3.7/3.8 Flash. The verbosity
 reaches the GPT-5 and GPT-6 reasoning models only; the chat-latest models are
 not reasoning models. With prompt

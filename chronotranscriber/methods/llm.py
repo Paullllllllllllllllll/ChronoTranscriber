@@ -180,12 +180,7 @@ class LlmTranscriber:
         if client is not None:
             client.page_detail = str(img_cfg.get("resolved_detail") or "") or None
         record = image_settings_record(img_cfg, model_type)
-        if self.job.force:
-            await handle.replace_units(units, image_settings=record)
-        else:
-            await self._record_settings(handle, record)
-            await handle.plan(units)
-        todo = set(handle.todo(retry_errors=self.job.retry_errors))
+        todo = await self._plan(handle, units, record)
         needed = [index for index in selected if index in todo]
         already = len(selected) - len(needed)
         if already:
@@ -327,14 +322,34 @@ class LlmTranscriber:
             for idx in range(total)
         ]
 
-    async def _record_settings(
-        self, handle: DocumentHandle, record: dict[str, Any]
-    ) -> None:
-        """Compare the document's image settings with *record*, then store it.
+    async def _plan(
+        self, handle: DocumentHandle, units: list[PlannedUnit], record: dict[str, Any]
+    ) -> set[int]:
+        """Plan *units* with the image settings *record*; return those to do.
+
+        ``--force`` starts the document over instead.
+
+        Raises:
+            ImageSettingsChangedError: A user image setting changed.
+        """
+        retry_errors = self.job.retry_errors
+        if self.job.force:
+            await handle.replace_units(units, image_settings=record)
+            return set(handle.todo(retry_errors=retry_errors))
+        if not handle.fresh:
+            self._check_settings(handle, record)
+        return set(
+            await handle.plan_work(
+                units, retry_errors=retry_errors, image_settings=record
+            )
+        )
+
+    @staticmethod
+    def _check_settings(handle: DocumentHandle, record: dict[str, Any]) -> None:
+        """Compare the document's image settings with *record*.
 
         A changed model alone passes; a changed user setting refuses
-        the item while it holds stored pages. ``--force`` records the
-        settings with the replacement instead.
+        the item while it holds stored pages.
 
         Raises:
             ImageSettingsChangedError: A user image setting changed.
@@ -350,8 +365,6 @@ class LlmTranscriber:
                     f"{', '.join(changed)}. Skipping it; use --force to replace "
                     "the existing run."
                 )
-        if recorded != record:
-            await handle.store.set_image_settings(handle.lease, record)
 
     async def _submit(
         self, item: Item, handle: DocumentHandle, payloads: AsyncGenerator[PageImage]

@@ -1,4 +1,4 @@
-# ChronoTranscriber v1.20.1
+# ChronoTranscriber v1.20.2
 
 <img src="assets/logo.svg" alt="ChronoTranscriber logo" width="64" align="right">
 
@@ -1208,8 +1208,9 @@ installs without the other two. The modules cover:
 - options and input: option tables and the option rows every tool declares, the settings
   loader and the shared settings blocks, the wizard, input discovery, item and page
   selection;
-- model calls: the model capability table, image presets and page images, request
-  builders per provider, structured answers, retries, rate limits, HTTP timeouts and the
+- model calls: the model capability table, image presets, page images and the helper
+  processes that render them while rendering is the bottleneck, request builders per
+  provider, structured answers, retries, rate limits, HTTP timeouts and the
   capture of requests and responses;
 - runs: the request slots of open items, the SQLite store, the batch backends of OpenAI,
   Anthropic and Google with the reconciliation of unresolved submissions, interrupts, the

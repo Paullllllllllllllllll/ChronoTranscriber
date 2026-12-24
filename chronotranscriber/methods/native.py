@@ -16,7 +16,7 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
-from chronotranscriber.common.store import PlannedUnit
+from chronotranscriber.common.store import PlannedUnit, write_together
 from chronotranscriber.llm.response_parsing import detect_transcription_cause
 from chronotranscriber.methods import Item, Job, NothingSelectedError
 from chronotranscriber.methods.tesseract import (
@@ -81,9 +81,11 @@ class NativeTranscriber:
         if not work:
             return []
         pages = await asyncio.to_thread(native_extract_pdf_pages, item.path, work)
-        for index in work:
-            if index in pages:
-                await _write(handle, index, pages[index], source_index=index)
+        await write_together(
+            _write(handle, index, pages[index], source_index=index)
+            for index in work
+            if index in pages
+        )
         return []
 
     async def _ebook(self, item: Item) -> list[Path]:
@@ -115,10 +117,11 @@ class NativeTranscriber:
             return []
         header = metadata_header(extraction.title, extraction.authors)
         await _write(handle, 0, header)
-        for index in work:
-            if index > 0:
-                text = normalize_text(sections[index - 1])
-                await _write(handle, index, text, source_index=index - 1)
+        await write_together(
+            _write(handle, i, normalize_text(sections[i - 1]), source_index=i - 1)
+            for i in work
+            if i > 0
+        )
         return []
 
 

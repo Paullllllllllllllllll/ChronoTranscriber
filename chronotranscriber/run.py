@@ -1480,9 +1480,10 @@ class _ItemRun:
 
     *held* is the reason the item could not be leased, once :meth:`lease`
     found another run holding it; *refused* the reason its input refused it.
-    *replacement* is the identity a --force run records with the units'
-    reset, when the stored units belong to another input. *stopped* is set
-    when the provider stopped the run during the item.
+    *fresh* says that the leased document held no units. *replacement* is
+    the identity a --force run records with the units' reset, when the
+    stored units belong to another input. *stopped* is set when the provider
+    stopped the run during the item.
     """
 
     job: Job
@@ -1490,6 +1491,7 @@ class _ItemRun:
     stores: _Stores
     held: str | None = None
     refused: str | None = None
+    fresh: bool = False
     replacement: str | None = None
     stopped: RunStopped | None = None
 
@@ -1527,6 +1529,7 @@ class _ItemRun:
         planned = self.planned
         refused = _changed_during_run(planned)
         stored = store.document(doc_id)
+        self.fresh = stored is not None and stored.units_total == 0
         if refused is None:
             refused = self._refusal(stored)
         if refused is not None or planned.input_sha256 is None or stored is None:
@@ -1557,7 +1560,9 @@ class _ItemRun:
         replaces every page and is not checked.
         """
         current = self.stores.schema_sha256
-        if current is None or self.planned.method != "llm" or self.job.force:
+        if current is None or self.planned.method != "llm":
+            return None
+        if self.fresh or self.job.force:
             return None
         state = store.resume_state(doc_id)
         if state is None or not (
@@ -1593,13 +1598,15 @@ class _ItemRun:
                 self.job.events,
             )
             return None
-        doc_id = await store.ensure_document(
-            planned.document,
-            input_path=planned.path,
-            input_sha256=None,
-            kind=planned.type,
+        doc_id, lease = await asyncio.gather(
+            store.ensure_document(
+                planned.document,
+                input_path=planned.path,
+                input_sha256=None,
+                kind=planned.type,
+            ),
+            store.acquire(planned.document),
         )
-        lease = await store.acquire(doc_id)
         if lease is not None:
             try:
                 self.refused = await self._settle_identity(store, doc_id, lease)
@@ -1697,6 +1704,7 @@ class _ItemRun:
             model=spec.model.model,
             provider=spec.model.provider,
             identity=self.replacement,
+            fresh=self.fresh,
         )
         item = Item(
             path=planned.path,

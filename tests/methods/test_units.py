@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sqlite3
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +26,7 @@ from chronotranscriber.common.store import (
     UnitKey,
     WriterOptions,
     current_unit,
+    write_together,
 )
 from chronotranscriber.events import PageDone
 from chronotranscriber.methods import Item, PageCounter
@@ -357,6 +358,32 @@ def test_todo_and_reset_follow_the_store(tmp_path: Path) -> None:
             return seen
 
     assert asyncio.run(main()) == [[2, 3], [1, 2, 3], [0, 2, 3]]
+
+
+def test_writes_together_store_all_units_beside_the_one_that_fails(
+    tmp_path: Path,
+) -> None:
+    db = tmp_path / "chronotranscriber.sqlite"
+    read_on: list[int] = []
+
+    async def main() -> None:
+        async with Store(db, TOOL) as store:
+            handle = await open_handle(store, pages=70)
+
+            def writes() -> Iterator[Awaitable[None]]:
+                for idx in range(70):
+                    read_on.append(idx)
+                    status = "unknown" if idx == 1 else "done"
+                    yield handle.write(idx, status=status, content=f"page {idx}")
+
+            with pytest.raises(sqlite3.IntegrityError):
+                await write_together(writes())
+
+    asyncio.run(main())
+
+    done = [row["idx"] for row in units(db) if row["status"] == "done"]
+    assert done == [idx for idx in range(64) if idx != 1]
+    assert read_on == list(range(64))
 
 
 def test_items_and_jobs_default_to_no_store(tmp_path: Path) -> None:

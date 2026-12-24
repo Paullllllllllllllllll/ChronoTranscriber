@@ -41,6 +41,7 @@ Unit conventions (the kinds of :mod:`chronotranscriber.output.store`):
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 import re
@@ -177,8 +178,10 @@ class DocumentHandle:
     *provider* the stamps of its units when no attempt names others, and
     *kind* the unit kind. *identity* is the input identity a ``--force``
     replacement records (:meth:`replace_units`); None keeps the recorded
-    one. The run core builds the handle after acquiring the lease; the lease
-    keeper renews it while the handle is in use.
+    one. *fresh* says that the document held no units when it was leased,
+    so that every planned unit is still to do. The run core builds the
+    handle after acquiring the lease; the lease keeper renews it while the
+    handle is in use.
     """
 
     store: Store
@@ -189,6 +192,7 @@ class DocumentHandle:
     provider: str
     kind: str = UNIT_KIND
     identity: str | None = None
+    fresh: bool = False
 
     @property
     def tool(self) -> str:
@@ -209,6 +213,26 @@ class DocumentHandle:
         return await self.store.plan_units(
             self.lease, self.kind, units, model=self.model, provider=self.provider
         )
+
+    async def plan_work(
+        self,
+        units: Sequence[PlannedUnit],
+        *,
+        retry_errors: bool = False,
+        image_settings: Mapping[str, Any] | None = None,
+    ) -> list[int]:
+        """Create the expected units; return the indices of those still to do.
+
+        *image_settings* are recorded first (None keeps the recorded ones).
+        """
+        writes: list[Awaitable[object]] = []
+        if image_settings is not None:
+            writes.append(self.store.set_image_settings(self.lease, image_settings))
+        writes.append(self.plan(units))
+        await asyncio.gather(*writes)
+        if self.fresh:
+            return sorted(unit.idx for unit in units)
+        return self.todo(retry_errors=retry_errors)
 
     def todo(self, *, retry_errors: bool = False) -> list[int]:
         """Return the indices of the pending units no open batch holds.

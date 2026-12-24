@@ -99,9 +99,9 @@ async def units_to_do(
     """
     if job.force:
         await handle.replace_units(units, image_settings=image_settings)
+        todo = set(handle.todo(retry_errors=job.retry_errors))
     else:
-        await handle.plan(units)
-    todo = set(handle.todo(retry_errors=job.retry_errors))
+        todo = set(await handle.plan_work(units, retry_errors=job.retry_errors))
     return [index for index in selected if index in todo]
 
 

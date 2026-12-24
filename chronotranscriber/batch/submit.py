@@ -55,6 +55,7 @@ from chronotranscriber.common.store import (
     SubmissionRejectedError,
     UnitKey,
     UnitResult,
+    write_together,
 )
 from chronotranscriber.llm.prompts import system_prompt_path
 from chronotranscriber.settings import Settings
@@ -484,11 +485,8 @@ async def _record_pages(
         model=model,
         provider=provider,
     )
-    for payload in payloads:
-        provenance = payload.provenance()
-        if not provenance:
-            continue
-        await store.write_unit(
+    await write_together(
+        store.write_unit(
             lease,
             UnitResult(
                 kind=kind,
@@ -502,6 +500,9 @@ async def _record_pages(
                 attempts=0,
             ),
         )
+        for payload in payloads
+        if (provenance := payload.provenance())
+    )
 
 
 def _request(payload: PageImage) -> BatchRequest | None:

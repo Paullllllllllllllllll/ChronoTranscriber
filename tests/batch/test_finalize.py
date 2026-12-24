@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
 from pathlib import Path
@@ -9,6 +10,7 @@ from typing import Any
 
 import pytest
 
+import chronotranscriber.batch.finalize as finalize_module
 from chronotranscriber.batch.check import check_submissions
 from chronotranscriber.batch.finalize import (
     FAILED,
@@ -21,7 +23,7 @@ from chronotranscriber.batch.submit import submit_batch
 from chronotranscriber.common.batch import BatchResultItem, BatchStatus
 from chronotranscriber.common.capture import redact_payloads
 from chronotranscriber.common.responses import ResponseOutcome
-from chronotranscriber.common.sqlite import read
+from chronotranscriber.common.sqlite import read, read_rows
 from chronotranscriber.common.usage import Usage
 from chronotranscriber.llm.prompts import DEFAULT_SCHEMA_PATH
 from chronotranscriber.output.store import database_path, open_store
@@ -140,6 +142,29 @@ async def test_a_completed_batch_is_finalized_once(
     again = await check_submissions(tmp_path, Settings())
     assert again.submissions == []
     assert world.calls == []
+
+
+async def test_an_interrupted_check_stores_each_answer_once(
+    sdk: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    submission_id = await submit_store_pages(tmp_path, pages=2)
+    sdk["openai"].complete(submission_row(tmp_path, submission_id)["batch_id"])
+
+    async def interrupt(*args: Any) -> None:
+        raise asyncio.CancelledError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(finalize_module, "_write_units", interrupt)
+        with pytest.raises(asyncio.CancelledError):
+            await check_submissions(tmp_path, Settings())
+    await check_submissions(tmp_path, Settings())
+
+    assert [status for status, _ in unit_texts(tmp_path)] == ["done", "done"]
+    database = database_path(tmp_path)
+    responses = [row["response_id"] for row in read_rows(database, "responses")]
+    units = read_rows(database, "units")
+    assert len(responses) == 2
+    assert sorted(unit["response_id"] for unit in units) == responses
 
 
 @pytest.mark.parametrize(

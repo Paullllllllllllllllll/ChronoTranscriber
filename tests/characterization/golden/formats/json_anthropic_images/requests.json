@@ -32,7 +32,7 @@
           "role": "human"
         }
       ],
-      "model": "claude-sonnet-4-5",
+      "model": "claude-haiku-4-5",
       "page": 0,
       "provider": "anthropic",
       "structured": null
@@ -69,7 +69,7 @@
           "role": "human"
         }
       ],
-      "model": "claude-sonnet-4-5",
+      "model": "claude-haiku-4-5",
       "page": 1,
       "provider": "anthropic",
       "structured": null
@@ -106,7 +106,7 @@
           "role": "human"
         }
       ],
-      "model": "claude-sonnet-4-5",
+      "model": "claude-haiku-4-5",
       "page": 1,
       "provider": "anthropic",
       "structured": null
@@ -143,7 +143,7 @@
           "role": "human"
         }
       ],
-      "model": "claude-sonnet-4-5",
+      "model": "claude-haiku-4-5",
       "page": 2,
       "provider": "anthropic",
       "structured": null
@@ -156,7 +156,7 @@
         "api_key": "<env:ANTHROPIC_API_KEY>",
         "max_retries": 0,
         "max_tokens": 64000,
-        "model": "claude-sonnet-4-5",
+        "model": "claude-haiku-4-5",
         "thinking": {
           "budget_tokens": 24576,
           "type": "enabled"

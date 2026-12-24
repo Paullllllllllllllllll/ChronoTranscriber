@@ -93,8 +93,8 @@ class TestFailures:
     ("spec", "cls"),
     [
         (model_spec(), ChatOpenAI),
-        (model_spec("gpt-4o"), ChatOpenAI),
-        (model_spec("claude-sonnet-4-5", "anthropic"), ChatAnthropic),
+        (model_spec("gpt-5.2"), ChatOpenAI),
+        (model_spec("claude-haiku-4-5", "anthropic"), ChatAnthropic),
         (model_spec("claude-fable-5", "anthropic"), ChatAnthropic),
         (model_spec("gemini-3-flash", "google"), ChatGoogleGenerativeAI),
         (model_spec("anthropic/claude-sonnet-4.5", "openrouter"), ChatOpenAI),
@@ -142,7 +142,7 @@ def test_only_the_pydantic_serializer_warning_is_silenced() -> None:
     ]
 
 
-@pytest.mark.parametrize("name", ["models/gemini-2.5-flash", "gemma-4-31b-it"])
+@pytest.mark.parametrize("name", ["models/gemini-3.6-flash", "gemma-4-31b-it"])
 def test_google_ids_from_the_model_flag_reach_the_google_client(
     keys: None, name: str
 ) -> None:

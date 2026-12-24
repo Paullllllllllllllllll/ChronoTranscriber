@@ -178,7 +178,7 @@ def test_customized_tuning_asks_only_what_the_core_sends(session: Session) -> No
     sampling = _ask(
         _model,
         session,
-        ["openai", OTHER, "gpt-4o", "customize", "2000", "0.2", "0.9", KEEP],
+        ["openai", OTHER, "gpt-unlisted", "customize", "2000", "0.2", "0.9", KEEP],
     )
     assert "? Reasoning effort:" not in sampling.lines
     assert "? Verbosity:" not in sampling.lines
@@ -251,11 +251,11 @@ def test_model_questions_work_on_the_repair_table(session: Session) -> None:
     asked = _ask(
         _model,
         session,
-        ["google", "gemini-3.7-flash", KEEP, "recommended"],
+        ["google", "gemini-3.8-flash", KEEP, "recommended"],
         table=REPAIR_OPTIONS,
     )
     model = _effective(asked, session)
-    assert (model.provider, model.model) == ("google", "gemini-3.7-flash")
+    assert (model.provider, model.model) == ("google", "gemini-3.8-flash")
 
 
 def test_response_questions_default_schema_and_context_choices(

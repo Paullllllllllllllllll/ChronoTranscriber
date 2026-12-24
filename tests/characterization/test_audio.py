@@ -357,14 +357,14 @@ def test_model_override_keeps_configured_provider(
             root,
             input=_short(root),
             method="audio-api",
-            model="whisper-1",
+            model="gpt-transcribe-2026-01-01",
             language="de",
         ),
     )
 
     assert run.result.exit_code == 0
     kwargs = run.result.calls[0]["kwargs"]
-    assert (kwargs["model"], kwargs["language"]) == ("whisper-1", "de")
+    assert (kwargs["model"], kwargs["language"]) == ("gpt-transcribe-2026-01-01", "de")
     assert "extra_body" not in kwargs
 
 

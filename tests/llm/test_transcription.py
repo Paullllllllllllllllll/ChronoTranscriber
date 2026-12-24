@@ -38,7 +38,7 @@ ANSWER: dict[str, Any] = {
 }
 SPECS: dict[str, ModelSpec] = {
     "openai": model_spec(),
-    "anthropic": model_spec("claude-sonnet-4-5", "anthropic"),
+    "anthropic": model_spec("claude-haiku-4-5", "anthropic"),
     "google": model_spec("gemini-3-flash", "google"),
     "openrouter": model_spec("anthropic/claude-sonnet-4.5", "openrouter"),
     "custom": helpers.custom_spec(),
@@ -113,9 +113,9 @@ def test_the_openai_request_carries_detail_and_the_enforced_schema(
     [
         ("gpt-5.6-luna", None, "original"),
         ("gpt-5.6-luna", "low", "low"),
-        ("o1-pro", "original", "high"),
-        ("gpt-4o", "auto", "auto"),
-        ("gpt-4o", "nonsense", "high"),
+        ("gpt-5.2-pro", "original", "high"),
+        ("gpt-5.2", "auto", "auto"),
+        ("gpt-5.2", "nonsense", "high"),
     ],
 )
 def test_openai_keeps_only_the_detail_tiers_the_model_takes(
@@ -223,7 +223,7 @@ def test_the_context_image_detail_follows_the_page_tiers(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     transcriber, script = _transcriber(
-        monkeypatch, [ANSWER], model_spec("gpt-4o"), image_detail="original"
+        monkeypatch, [ANSWER], model_spec("gpt-5.2"), image_detail="original"
     )
     transcriber.update_context_image(_context_image(tmp_path))
 
@@ -648,7 +648,9 @@ def test_an_unsupported_image_file_is_refused(
 def test_a_model_without_vision_fails_without_a_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    transcriber, script = _transcriber(monkeypatch, [ANSWER], model_spec("o3-mini"))
+    transcriber, script = _transcriber(
+        monkeypatch, [ANSWER], model_spec("gpt-6.2-cyber")
+    )
 
     result = _transcribe(transcriber)
 

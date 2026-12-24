@@ -39,7 +39,7 @@ VALIDATION = {"retry": {"validation_attempts": 2}}
 
 PROVIDERS: Mapping[str, tuple[str, str]] = {
     "openai": ("gpt-5.6-luna", "pdf"),
-    "anthropic": ("claude-sonnet-4-5", "images"),
+    "anthropic": ("claude-haiku-4-5", "images"),
     "google": ("gemini-3-flash", "images"),
     "openrouter": ("anthropic/claude-sonnet-4.5", "pdf"),
 }

@@ -18,17 +18,10 @@ from chronotranscriber.spec import MODEL_SUGGESTIONS
 OUTPUT_LIMITS: dict[str, int] = {
     "claude-opus-4.6": 128000,
     "claude-sonnet-4.6": 128000,
-    "claude-opus-4.5": 64000,
-    "claude-sonnet-4.5": 64000,
     "claude-haiku-4.5": 64000,
-    "claude-opus-4": 32000,
-    "claude-sonnet-4": 64000,
-    "gemini-2.5-pro": 65536,
-    "gemini-2.5-flash": 65536,
     "gemini-2.5-flash-lite": 65536,
-    "gpt-5.1-chat-latest": 16384,
-    "gpt-5.2-chat-latest": 16384,
-    "gpt-5.3-chat-latest": 16384,
+    "gemini-helium": 65536,
+    "chat-latest": 128000,
 }
 """The vendors' output limits the shared facts test does not name."""
 
@@ -42,10 +35,7 @@ def test_vendor_output_limits() -> None:
 
 
 FAMILY_OF: dict[str, str] = {
-    "claude-sonnet-4-20250514": "claude-sonnet-4",
-    "claude-opus-4-20250514": "claude-opus-4",
-    "claude-opus-4-1-20250805": "claude-opus-4.1",
-    "claude-sonnet-4-5-20250929": "claude-sonnet-4.5",
+    "claude-haiku-4-5-20251001": "claude-haiku-4.5",
     "claude-sonnet-4-6": "claude-sonnet-4.6",
     "claude-opus-4-6": "claude-opus-4.6",
     "claude-sonnet-5": "claude-sonnet-5",
@@ -55,7 +45,9 @@ FAMILY_OF: dict[str, str] = {
     "gpt-6.1-sol-2026-01-01": "gpt-6.1-sol",
     "gpt-5.4": "gpt-5.4",
     "gpt-5.4-mini": "gpt-5.4-mini",
-    "gpt-5.4-nano": "gpt-5.4-nano",
+    "gpt-5.4-nano": "unknown",
+    "gemini-3.5-flash": "gemini-3.5-flash",
+    "gemini-3.5-flash-lite": "gemini-3.5-flash-lite",
     "gpt-5.4-pro": "gpt-5.4-pro",
     "deepseek/deepseek-r1": "openrouter-deepseek",
     "deepseek-r1": "unknown",
@@ -74,16 +66,16 @@ def test_model_suggestions_resolve_to_known_rows() -> None:
 
 
 def test_audio_rows() -> None:
-    whisper = detect_capabilities("whisper-1")
+    speech = detect_capabilities("gpt-transcribe")
     gemini = detect_capabilities("gemini-3.6-flash")
     gemma = detect_capabilities("gemma-4-31b-it")
 
-    assert whisper.extra("audio_transcription_only") is True
-    assert supports_audio(whisper)
+    assert speech.extra("audio_transcription_only") is True
+    assert supports_audio(speech)
     assert supports_audio(gemini)
     assert gemini.extra("audio_transcription_only") is None
     assert not supports_audio(gemma)
-    assert not whisper.supports_vision
+    assert not speech.supports_vision
     # Google lists no audio input for the Gemini image models.
     assert not supports_audio(detect_capabilities("gemini-3-pro-image"))
     assert not supports_audio(detect_capabilities("gemini-3.1-flash-image"))

@@ -1,4 +1,4 @@
-# ChronoTranscriber v1.20.2
+# ChronoTranscriber v1.21.0
 
 <img src="assets/logo.svg" alt="ChronoTranscriber logo" width="64" align="right">
 
@@ -686,34 +686,43 @@ penalty support (some OpenRouter models) receive already.
 
 The family rules in `chronotranscriber/common/capability_table.py`, shared with
 AutoExcerpter and ChronoMiner, feed the resolver in
-`chronotranscriber/common/capabilities.py`; `chronotranscriber/llm/capabilities.py`
-adds the audio flags. The records of `common/capability_facts.py` each add, drop
-or re-match a rule of the table, or set one field to the value the vendor's
-documentation states (read 13.10.2026), and name their source. The first rule
-matching the lowercased model name sets image and audio input, structured output,
-reasoning and the documented effort levels, verbosity, sampling, the Flex tier
-and output limits. An unmatched name, or one the vendor does not document
-(`gpt-5.3`, `glm-flash-latest`), gets a conservative profile without image input
-or structured output, so an LLM run with it stops at planning. Without
-`--max-output-tokens`, OpenAI, Anthropic and Google models get their family's
-limit, OpenRouter and custom endpoints 128,000 tokens.
+`chronotranscriber/common/capabilities.py`; `chronotranscriber/llm/capabilities.py` adds
+the audio flags. The records of `common/capability_facts.py` each add, drop or re-match
+a rule of the table, or set one field to the value the vendor's documentation states
+(read 24.12.2026), and name their source. The first rule matching the lowercased model
+name sets image and audio input, structured output, reasoning and the documented effort
+levels, verbosity, sampling, the Flex tier and output limits. An unmatched name, one the
+vendor does not document (`gpt-5.3`, `glm-flash-latest`), or one its vendor marks as
+deprecated, retired or shut down (`gpt-4o`, `claude-sonnet-4-5`, `gemini-2.5-pro`), gets
+a conservative profile without image input or structured output, so an LLM run with it
+stops at planning. Without `--max-output-tokens`, OpenAI, Anthropic and Google models
+get their family's limit, OpenRouter and custom endpoints 128,000 tokens.
 
-Synchronous calls and batch bodies send the same OpenAI options. The service
-tier reaches OpenAI only, and `flex` only the models OpenAI lists for Flex
-processing (GPT-6 and 6.1 but none from 6.2 on, GPT-5.6, 5.5, 5.4, 5.2, 5.1 and
-5 with the listed mini, nano and pro variants, o3, o4-mini); other models get no
-tier, with one warning per run. An effort a model does not document becomes the
-next level it does, or its highest, with one warning per run: for example `none`
-and `minimal` become `low` on gpt-6-astra, gpt-6.1-sol, gpt-6.2-sol,
-gpt-6.2-astra and gpt-6.3-astra, and Gemini `minimal` becomes `low` on Gemini
-3.1 Pro and 3.7/3.8 Flash. The verbosity reaches the GPT-5 and GPT-6 reasoning
-models only; the chat-latest models are not reasoning models. With prompt
-caching on, `prompt_cache_retention` goes to the models documented for extended
-retention and GPT-5.6 and later get `prompt_cache_options` with a `30m` TTL, in
-synchronous and batch requests alike; other models get neither. Unset image
-options take the preset of the model's family (OpenRouter models that of the
-family their name names, Claude, Gemini or OpenAI; other OpenRouter models the
-custom preset):
+An OpenRouter model takes image input, structured output, reasoning and its effort
+levels, temperature, top-p and the context length from `common/openrouter_models.json`,
+a copy of OpenRouter's model list read on 24.12.2026; the corrections in
+`common/capability_facts.py` take precedence where the vendor documents something else.
+A variant such as `:nitro` without an entry of its own takes the entry of its model, and
+an id the copy lacks takes the rule its name matches. Output limits are not read from
+the list. `uv run python -m chronotranscriber.common.openrouter_catalog` renews the
+copy. As the shared modules are pinned, the new copy goes to all three tools with their
+manifests.
+
+Synchronous calls and batch bodies send the same OpenAI options. The service tier
+reaches OpenAI only, and `flex` only the models OpenAI lists for Flex processing (GPT-6
+and 6.1 but none from 6.2 on, GPT-5.6, 5.5, 5.4 and 5.2 with the listed mini and pro
+variants); other models get no tier, with one warning per run. An effort a model does
+not document becomes the next level it does, or its highest, with one warning per run:
+for example `none` and `minimal` become `low` on gpt-6-astra, gpt-6.1-sol, gpt-6.2-sol,
+gpt-6.2-astra and gpt-6.3-astra, and Gemini `minimal` becomes `low` on Gemini 3.1 Pro
+and 3.7/3.8 Flash. `xhigh` and `max` reach Gemini Helium, Neon and Hydrogen as `xhigh`,
+other Gemini models as `high`. The verbosity reaches the GPT-5 and GPT-6 reasoning
+models only; `chat-latest` is not a reasoning model. With prompt caching on,
+`prompt_cache_retention` goes to the models documented for extended retention and
+GPT-5.6 and later get `prompt_cache_options` with a `30m` TTL, in synchronous and batch
+requests alike; other models get neither. Unset image options take the preset of the
+model's family (OpenRouter models that of the family their name names, Claude, Gemini or
+OpenAI; other OpenRouter models the custom preset):
 
 | Family | `--dpi` | `--image-detail` | Format | JPEG quality | Grayscale |
 | --- | --- | --- | --- | --- | --- |
@@ -1039,21 +1048,20 @@ submissions below a folder (`--input`), whose pages return to pending.
 
 ## Repair
 
-`repair --input PATH` takes a rendered file or the input it was transcribed from
-and finds its document in the nearest `chronotranscriber.sqlite` at or above it;
-a file no database records exits 2. A `chronotranscriber.sqlite` names every
-document it holds, and a folder (by default the current one) every document of
-the databases at or below it. For each document it selects the failed pages of
-the chosen causes, narrowed by `--indices` (one document only), skips pages an
-open or unresolved batch holds, renders them with the image settings they were
-first rendered with and transcribes them synchronously or with `--batch`. A
-document without recorded image settings, or recorded for another model, is
-rendered with the current settings, and its requests carry the detail of those
-settings (for Gemini, the media resolution). The stored responses stay, and the documents'
-files are rendered again. A dry run plans without the API key variables. A
-document whose other done pages were transcribed under another schema than the
-repair's is refused (see [Resume](#resume)); pass the earlier schema with
-`--schema` to repair it.
+`repair --input PATH` takes a rendered file or the input it was transcribed from and
+finds its document in the nearest `chronotranscriber.sqlite` at or above it; a file no
+database records exits 2. A `chronotranscriber.sqlite` names every document it holds,
+and a folder (by default the current one) every document of the databases at or below
+it. For each document it selects the failed pages of the chosen causes, narrowed by
+`--indices` (one document only), skips pages an open or unresolved batch holds, renders
+them with the image settings they were first rendered with and transcribes them
+synchronously or with `--batch`. A document without recorded image settings, or recorded
+for another model, is rendered with the current settings, and its requests carry the
+detail of those settings (for Gemini, the media resolution). The stored responses stay,
+and the documents' files are rendered again. A dry run plans without the API key
+variables. A document whose other done pages were transcribed under another schema than
+the repair's is refused (see [Resume](#resume)); pass the earlier schema with `--schema`
+to repair it.
 
 A page that holds wrong text is transcribed again in its store with `--ok`,
 which selects pages whose outcome is `ok` and needs `--indices` (without it the
@@ -1219,9 +1227,9 @@ installs without the other two. The modules cover:
 
 `common/MANIFEST.json` pins each module by its SHA-256. The tests of the modules, in
 `tests/common/`, are the same in every tool apart from the package name and have a
-manifest of their own. `tests/common/test_manifest.py` fails when a file differs from its
-manifest. A change to either folder is therefore made in all three tools, together with
-the manifests.
+manifest of their own. `tests/common/test_manifest.py` fails when a file differs from
+its manifest. A change to either folder is therefore made in all three tools, together
+with the manifests.
 
 ## Development
 

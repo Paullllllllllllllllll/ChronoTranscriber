@@ -209,12 +209,15 @@ class TestOpenAudioBackend:
 
     def test_the_language_and_settings_extras_reach_openai(self) -> None:
         spec = make_spec(
-            type="audio", method="audio-api", model="whisper-1", language="de"
+            type="audio",
+            method="audio-api",
+            model="gpt-transcribe-2026-01-01",
+            language="de",
         )
         env = _env(audio_api=AudioApi(prompt="Grain prices."))
         backend = open_audio_backend(spec, env)
         assert isinstance(backend, OpenAIAudioBackend)
-        assert (backend.model, backend.language) == ("whisper-1", "de")
+        assert (backend.model, backend.language) == ("gpt-transcribe-2026-01-01", "de")
         assert backend.extras.prompt == "Grain prices."
 
 
@@ -277,7 +280,7 @@ class TestOpenAIRequestKwargs:
         await _openai(languages=("", "")).transcribe_audio_chunk(_payload(tmp_path))
         assert "extra_body" not in _calls()[0]
 
-    @pytest.mark.parametrize("model", ["whisper-1", "gpt-4o-transcribe"])
+    @pytest.mark.parametrize("model", ["gpt-transcribe-2026-01-01"])
     async def test_singular_models_use_the_scalar_language(
         self, tmp_path: Path, model: str
     ) -> None:
@@ -288,7 +291,9 @@ class TestOpenAIRequestKwargs:
         assert "extra_body" not in kwargs
 
     async def test_singular_models_omit_an_unset_language(self, tmp_path: Path) -> None:
-        await _openai("whisper-1").transcribe_audio_chunk(_payload(tmp_path))
+        await _openai("gpt-transcribe-2026-01-01").transcribe_audio_chunk(
+            _payload(tmp_path)
+        )
         assert "language" not in _calls()[0]
 
     async def test_the_file_tuple_carries_name_bytes_and_mime(
@@ -307,18 +312,6 @@ class TestOpenAIRequestKwargs:
     async def test_a_blank_prompt_is_omitted(self, tmp_path: Path) -> None:
         await _openai(prompt="   ").transcribe_audio_chunk(_payload(tmp_path))
         assert "prompt" not in _calls()[0]
-
-    def test_a_long_whisper1_prompt_is_truncated_with_a_warning(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        backend = _openai("whisper-1", prompt="a" * (224 * 4 + 500))
-        with caplog.at_level("WARNING"):
-            assert len(backend.resolve_prompt()) == 224 * 4
-        assert "whisper-1 caps the prompt" in caplog.text
-
-    def test_other_models_keep_a_long_prompt(self) -> None:
-        prompt = "c" * (224 * 4 + 500)
-        assert _openai(prompt=prompt).resolve_prompt() == prompt
 
 
 @pytest.mark.unit

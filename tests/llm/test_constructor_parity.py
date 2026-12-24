@@ -92,10 +92,10 @@ PDF_OPENAI_JSON_NO_STRUCTURED_OUTPUTS: dict[str, Any] = {
         for key, value in {
             **PDF_OPENAI_SCHEMA_MARKDOWN["kwargs"],
             "max_completion_tokens": 128000,
-            "model": "o3-deep-research",
+            "model": "gpt-5.2-pro",
         }.items()
         # No documented verbosity and no prompt cache retention for
-        # o3-deep-research; the default tier goes to every OpenAI model.
+        # gpt-5.2-pro; the default tier goes to every OpenAI model.
         if key not in ("verbosity", "prompt_cache_options")
     },
     "provider": "openai",
@@ -107,7 +107,7 @@ PDF_ANTHROPIC_SCHEMA: dict[str, Any] = {
         "api_key": "<env:ANTHROPIC_API_KEY>",
         "max_retries": 0,
         "max_tokens": 65536,
-        "model": "claude-sonnet-4-5",
+        "model": "claude-haiku-4-5",
         "thinking": {"budget_tokens": 24576, "type": "enabled"},
         "timeout": 900.0,
     },
@@ -170,12 +170,10 @@ PDF_CUSTOM_SCHEMA: dict[str, Any] = {
     "provider": "custom",
 }
 
-# Output limits the family table sets, per golden case: claude-sonnet-4.5
-# takes its family limit of 64,000 output tokens, and o3-deep-research without
-# a set limit takes its family limit of 100,000.
+# Output limits the family table sets, per golden case: claude-haiku-4.5
+# takes its family limit of 64,000 output tokens.
 CORRECTED: dict[str, dict[str, Any]] = {
     "pdf_anthropic_schema": {"max_tokens": 64000},
-    "pdf_openai_json_no_structured_outputs": {"max_completion_tokens": 100000},
 }
 
 CASES: list[tuple[str, dict[str, Any], ModelSpec]] = [
@@ -198,17 +196,17 @@ CASES: list[tuple[str, dict[str, Any], ModelSpec]] = [
     (
         "pdf_openai_json_no_structured_outputs",
         PDF_OPENAI_JSON_NO_STRUCTURED_OUTPUTS,
-        model_spec("o3-deep-research"),
+        model_spec("gpt-5.2-pro"),
     ),
     (
         "pdf_anthropic_schema",
         PDF_ANTHROPIC_SCHEMA,
-        model_spec("claude-sonnet-4-5", "anthropic", max_output_tokens=HARNESS_LIMIT),
+        model_spec("claude-haiku-4-5", "anthropic", max_output_tokens=HARNESS_LIMIT),
     ),
     (
         "pdf_anthropic_schema",
         PDF_ANTHROPIC_SCHEMA,
-        model_spec("claude-sonnet-4-5", "anthropic"),
+        model_spec("claude-haiku-4-5", "anthropic"),
     ),
     (
         "images_google_schema",

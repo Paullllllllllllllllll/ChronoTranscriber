@@ -209,7 +209,7 @@ def _check_custom_text(result: RunResult) -> None:
 
 
 def _check_prompted_json(result: RunResult) -> None:
-    assert [call["model"] for call in result.calls] == ["o3-deep-research"] * PAGES
+    assert [call["model"] for call in result.calls] == ["gpt-5.2-pro"] * PAGES
     assert _structured(result) == [None] * PAGES
     assert "The JSON schema:" in _system_text(result.calls[0])
 
@@ -362,7 +362,7 @@ CASES: tuple[Case, ...] = (
     Case(
         "pdf_anthropic_schema",
         "pdf",
-        options={"provider": "anthropic", "model": "claude-sonnet-4-5"},
+        options={"provider": "anthropic", "model": "claude-haiku-4-5"},
         check=_check_anthropic,
     ),
     Case(
@@ -410,9 +410,9 @@ CASES: tuple[Case, ...] = (
     Case(
         "pdf_openai_json_no_structured_outputs",
         "pdf",
-        # OpenAI documents no structured outputs for o3-deep-research; o1-pro,
+        # OpenAI documents no structured outputs for gpt-5.2-pro; o1-pro,
         # the earlier model of this case, has them.
-        options={"provider": "openai", "model": "o3-deep-research"},
+        options={"provider": "openai", "model": "gpt-5.2-pro"},
         check=_check_prompted_json,
     ),
     *(

@@ -33,7 +33,7 @@
     "low_max_side_px": 512,
     "max_image_bytes": 50000000,
     "max_pixels_per_page": 24000000,
-    "model_name": "o3-deep-research",
+    "model_name": "gpt-5.2-pro",
     "model_type": "openai",
     "native_fallback_dpi": 300,
     "payload_format": "jpeg",
@@ -96,7 +96,7 @@
   "idx": 0,
   "kind": "page",
   "latency": "<duration>",
-  "model": "o3-deep-research",
+  "model": "gpt-5.2-pro",
   "provider": "openai",
   "raw": {
     "additional_kwargs": {},
@@ -105,7 +105,7 @@
     "invalid_tool_calls": [],
     "name": null,
     "response_metadata": {
-      "model_name": "o3-deep-research",
+      "model_name": "gpt-5.2-pro",
       "status": "completed"
     },
     "tool_calls": [],
@@ -142,7 +142,7 @@
   "idx": 1,
   "kind": "page",
   "latency": "<duration>",
-  "model": "o3-deep-research",
+  "model": "gpt-5.2-pro",
   "provider": "openai",
   "raw": {
     "additional_kwargs": {},
@@ -151,7 +151,7 @@
     "invalid_tool_calls": [],
     "name": null,
     "response_metadata": {
-      "model_name": "o3-deep-research",
+      "model_name": "gpt-5.2-pro",
       "status": "completed"
     },
     "tool_calls": [],
@@ -188,7 +188,7 @@
   "idx": 2,
   "kind": "page",
   "latency": "<duration>",
-  "model": "o3-deep-research",
+  "model": "gpt-5.2-pro",
   "provider": "openai",
   "raw": {
     "additional_kwargs": {},
@@ -197,7 +197,7 @@
     "invalid_tool_calls": [],
     "name": null,
     "response_metadata": {
-      "model_name": "o3-deep-research",
+      "model_name": "gpt-5.2-pro",
       "status": "completed"
     },
     "tool_calls": [],
@@ -333,7 +333,7 @@
     },
     "model.model": {
       "source": "flag",
-      "value": "o3-deep-research"
+      "value": "gpt-5.2-pro"
     },
     "model.openrouter_provider": {
       "source": "default",
@@ -474,7 +474,7 @@
   "idx": 0,
   "kind": "page",
   "label": "page_0001_pre_processed.jpg",
-  "model": "o3-deep-research",
+  "model": "gpt-5.2-pro",
   "outcome": "ok",
   "provenance": {
     "byte_size": "<byte_size>",
@@ -520,7 +520,7 @@
   "idx": 1,
   "kind": "page",
   "label": "page_0002_pre_processed.jpg",
-  "model": "o3-deep-research",
+  "model": "gpt-5.2-pro",
   "outcome": "ok",
   "provenance": {
     "byte_size": "<byte_size>",
@@ -566,7 +566,7 @@
   "idx": 2,
   "kind": "page",
   "label": "page_0003_pre_processed.jpg",
-  "model": "o3-deep-research",
+  "model": "gpt-5.2-pro",
   "outcome": "ok",
   "provenance": {
     "byte_size": "<byte_size>",
@@ -609,7 +609,7 @@
   "error": null,
   "image_name": "page_0001_pre_processed.jpg",
   "kind": "page",
-  "model": "o3-deep-research",
+  "model": "gpt-5.2-pro",
   "order_index": 0,
   "outcome": "ok",
   "page_index": 0,
@@ -631,7 +631,7 @@
   "error": null,
   "image_name": "page_0002_pre_processed.jpg",
   "kind": "page",
-  "model": "o3-deep-research",
+  "model": "gpt-5.2-pro",
   "order_index": 1,
   "outcome": "ok",
   "page_index": 1,
@@ -653,7 +653,7 @@
   "error": null,
   "image_name": "page_0003_pre_processed.jpg",
   "kind": "page",
-  "model": "o3-deep-research",
+  "model": "gpt-5.2-pro",
   "order_index": 2,
   "outcome": "ok",
   "page_index": 2,

@@ -51,8 +51,8 @@ def _paths(spec: ModelSpec, **values: Any) -> tuple[dict[str, Any], dict[str, An
     [
         ("gpt-6-luna", "flex", "flex", "auto"),
         ("gpt-5.2-pro", "flex", None, None),
-        ("gpt-4o", "flex", None, None),
-        ("gpt-4o", "priority", "priority", "priority"),
+        ("gpt-6.3-astra", "flex", None, None),
+        ("gpt-6.3-astra", "priority", "priority", "priority"),
     ],
 )
 def test_flex_goes_only_to_the_listed_models(
@@ -73,8 +73,6 @@ def test_flex_goes_only_to_the_listed_models(
         ("gpt-6-luna", "none", "none"),
         ("gpt-6-luna", "max", "max"),
         ("gpt-5.5", "max", "xhigh"),
-        ("gpt-5", "none", "minimal"),
-        ("gpt-5", "max", "high"),
         ("gpt-5.5-pro", "low", "medium"),
     ],
 )
@@ -100,18 +98,9 @@ def test_an_effort_clamp_is_logged_once(caplog: pytest.LogCaptureFixture) -> Non
 
 
 @pytest.mark.unit
-def test_o1_gets_no_reasoning_effort() -> None:
-    sync, body = _paths(model_spec("o1", reasoning_effort="high"))
-
-    assert "reasoning" not in sync
-    assert "reasoning" not in body
-    assert sync["max_completion_tokens"] == 100000
-
-
-@pytest.mark.unit
 def test_a_chat_latest_model_gets_no_reasoning_and_no_samplers() -> None:
     spec = model_spec(
-        "gpt-5.3-chat-latest",
+        "chat-latest",
         reasoning_effort="high",
         verbosity="low",
         temperature=0.3,
@@ -119,7 +108,7 @@ def test_a_chat_latest_model_gets_no_reasoning_and_no_samplers() -> None:
     )
     sync, body = _paths(spec)
 
-    assert sync["max_tokens"] == 16384
+    assert sync["max_tokens"] == 128000
     for key in ("reasoning", "verbosity", "temperature", "top_p"):
         assert key not in sync
         assert key not in body
@@ -160,7 +149,7 @@ def test_gemini_image_models_get_no_thinking_level() -> None:
     [
         ("gpt-6-luna", {"prompt_cache_options": {"ttl": "30m"}}),
         ("gpt-5.5", {"model_kwargs": {"prompt_cache_retention": "24h"}}),
-        ("gpt-4o", {}),
+        ("gpt-5.4-mini", {}),
     ],
 )
 def test_prompt_cache_parameter_follows_the_model(

@@ -16,7 +16,7 @@
       "target_seconds": 600
     },
     "method": "audio-api",
-    "model": "whisper-1",
+    "model": "gpt-transcribe-2026-01-01",
     "provider": "openai",
     "source_bytes": 8044,
     "source_file": "<tmp>/audio/talk.wav"
@@ -74,7 +74,7 @@
   "idx": 0,
   "kind": "chunk",
   "latency": "<duration>",
-  "model": "whisper-1",
+  "model": "gpt-transcribe-2026-01-01",
   "provider": "openai",
   "raw": "\"namespace(text='Recording from second 0 to 20:      the council read the grain accounts aloud. The clerk noted the price of rye for 1700.', usage=namespace(type='tokens', input_tokens=120, output_tokens=40, total_tokens=160))\"",
   "raw_kind": "sdk",
@@ -85,7 +85,7 @@
       "audio/wav"
     ],
     "language": "de",
-    "model": "whisper-1"
+    "model": "gpt-transcribe-2026-01-01"
   },
   "response_id": 1,
   "role": "audio",
@@ -210,7 +210,7 @@
     },
     "model.model": {
       "source": "flag",
-      "value": "whisper-1"
+      "value": "gpt-transcribe-2026-01-01"
     },
     "model.openrouter_provider": {
       "source": "default",
@@ -347,7 +347,7 @@
   "idx": 0,
   "kind": "chunk",
   "label": "talk_chunk_0001.wav",
-  "model": "whisper-1",
+  "model": "gpt-transcribe-2026-01-01",
   "outcome": "ok",
   "provenance": {
     "byte_size": "<byte_size>",
@@ -380,7 +380,7 @@
   "error": null,
   "image_name": "talk_chunk_0001.wav",
   "kind": "chunk",
-  "model": "whisper-1",
+  "model": "gpt-transcribe-2026-01-01",
   "order_index": 0,
   "outcome": "ok",
   "page_index": null,

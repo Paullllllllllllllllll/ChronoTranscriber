@@ -115,12 +115,6 @@ GOOGLE_AUDIO_TEMPERATURE = 0.0
 # ``extra_body``; every other model takes the scalar ``language``.
 OPENAI_PLURAL_PARAM_MODELS: tuple[str, ...] = ("gpt-transcribe",)
 
-# whisper-1 silently truncates its prompt at 224 tokens; the backend trims
-# first so the log shows the discarded tail. Four characters per token is
-# a rough estimate.
-WHISPER1_PROMPT_TOKEN_CAP = 224
-_CHARS_PER_TOKEN = 4
-
 _FORMAT_HINT = "Set audio_chunking.chunk_format to 'mp3' or 'wav16' to convert."
 
 
@@ -291,23 +285,6 @@ class OpenAIAudioBackend:
             self._clients[identity.api_key_env] = client
         return client
 
-    def resolve_prompt(self) -> str:
-        """Return the settings prompt, trimmed to whisper-1's token cap."""
-        prompt = self.extras.prompt.strip()
-        if not prompt or self.model != "whisper-1":
-            return prompt
-        max_chars = WHISPER1_PROMPT_TOKEN_CAP * _CHARS_PER_TOKEN
-        if len(prompt) <= max_chars:
-            return prompt
-        logger.warning(
-            "whisper-1 caps the prompt at %d tokens; truncating from %d to %d "
-            "characters.",
-            WHISPER1_PROMPT_TOKEN_CAP,
-            len(prompt),
-            max_chars,
-        )
-        return prompt[:max_chars]
-
     def request_kwargs(
         self, filename: str, data: bytes, mime_type: str
     ) -> dict[str, Any]:
@@ -316,7 +293,7 @@ class OpenAIAudioBackend:
             "model": self.model,
             "file": (filename, data, mime_type),
         }
-        prompt = self.resolve_prompt()
+        prompt = self.extras.prompt.strip()
         if prompt:
             kwargs["prompt"] = prompt
         if self.model in OPENAI_PLURAL_PARAM_MODELS:

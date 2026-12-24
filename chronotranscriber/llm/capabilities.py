@@ -96,7 +96,7 @@ def ensure_image_support(model_name: str, capabilities: Capabilities) -> None:
         raise CapabilityError(
             f"Model '{model_name}' does not support image inputs. Choose an "
             "image-capable model (e.g., gpt-5.6-luna, claude-sonnet-5, "
-            "gemini-3.5-flash) or a local method."
+            "gemini-3.8-flash) or a local method."
         )
 
 
@@ -105,6 +105,6 @@ def ensure_audio_support(model_name: str, capabilities: Capabilities) -> None:
     if not supports_audio(capabilities):
         raise CapabilityError(
             f"Model '{model_name}' does not support audio inputs. Choose an "
-            "audio-capable model (e.g., gpt-transcribe, gpt-4o-transcribe, "
-            "whisper-1 or a gemini model) or the whisper method."
+            "audio-capable model (gpt-transcribe or a gemini model) or the "
+            "whisper method."
         )

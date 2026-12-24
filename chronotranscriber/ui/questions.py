@@ -166,7 +166,14 @@ _FORMAT_TEXTS = {
     "json": "json (prompted, validated)",
     "text": "text (plain)",
 }
-_REASONING_KEYS = ("reasoning", "thinking", "effort", "thinking_level", "extra_body")
+_REASONING_KEYS = (
+    "reasoning",
+    "thinking",
+    "effort",
+    "thinking_level",
+    "thinking_config",
+    "extra_body",
+)
 _NO_ORIGINAL_DETAIL = frozenset({"anthropic", "google"})
 
 Question = Callable[[], Nav | None]

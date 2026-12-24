@@ -13,7 +13,7 @@
       },
       "kwargs": {
         "language": "de",
-        "model": "whisper-1"
+        "model": "gpt-transcribe-2026-01-01"
       },
       "provider": "openai"
     }

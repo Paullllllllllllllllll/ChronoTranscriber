@@ -267,7 +267,7 @@ MODEL_SUGGESTIONS: Mapping[str, tuple[str, ...]] = {
     ),
 }
 AUDIO_MODEL_SUGGESTIONS: Mapping[str, tuple[str, ...]] = {
-    "openai": (DEFAULT_AUDIO_MODEL,),
+    "openai": (DEFAULT_AUDIO_MODEL, "gpt-6.3-astra"),
     "google": (DEFAULT_GOOGLE_AUDIO_MODEL,),
 }
 WHISPER_MODELS = ("tiny", "base", "small", "medium", "large-v3", "turbo")

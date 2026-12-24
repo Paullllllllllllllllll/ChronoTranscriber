@@ -1,4 +1,4 @@
-# ChronoTranscriber v1.21.0
+# ChronoTranscriber v1.22.0
 
 <img src="assets/logo.svg" alt="ChronoTranscriber logo" width="64" align="right">
 
@@ -715,14 +715,16 @@ variants); other models get no tier, with one warning per run. An effort a model
 not document becomes the next level it does, or its highest, with one warning per run:
 for example `none` and `minimal` become `low` on gpt-6-astra, gpt-6.1-sol, gpt-6.2-sol,
 gpt-6.2-astra and gpt-6.3-astra, and Gemini `minimal` becomes `low` on Gemini 3.1 Pro
-and 3.7/3.8 Flash. `xhigh` and `max` reach Gemini Helium, Neon and Hydrogen as `xhigh`,
-other Gemini models as `high`. The verbosity reaches the GPT-5 and GPT-6 reasoning
-models only; `chat-latest` is not a reasoning model. With prompt caching on,
-`prompt_cache_retention` goes to the models documented for extended retention and
-GPT-5.6 and later get `prompt_cache_options` with a `30m` TTL, in synchronous and batch
-requests alike; other models get neither. Unset image options take the preset of the
-model's family (OpenRouter models that of the family their name names, Claude, Gemini or
-OpenAI; other OpenRouter models the custom preset):
+and 3.7/3.8 Flash. Claude Haiku 5.5, Opus 5, Sonnet 5 and Sonnet 5.5 stop thinking at
+`none`; Opus 5.5, Opus 5.6, Sonnet 5.6, Fable and Mythos always think and get `low`.
+`xhigh` and `max` reach Gemini Helium, Neon and Hydrogen as `xhigh`, other Gemini models
+as `high`. The verbosity reaches the GPT-5 and GPT-6 reasoning models only;
+`chat-latest` is not a reasoning model. With prompt caching on, `prompt_cache_retention`
+goes to the models documented for extended retention and GPT-5.6 and later get
+`prompt_cache_options` with a `30m` TTL, in synchronous and batch requests alike; other
+models get neither. Unset image options take the preset of the model's family
+(OpenRouter models that of the family their name names, Claude, Gemini or OpenAI; other
+OpenRouter models the custom preset):
 
 | Family | `--dpi` | `--image-detail` | Format | JPEG quality | Grayscale |
 | --- | --- | --- | --- | --- | --- |
@@ -751,7 +753,7 @@ downscale reason `memory_guard`.
 | `tesseract` | PDF pages, folder images | local Tesseract after the `--ocr-preprocess` preset |
 | `native` | PDF text layer, EPUB, MOBI | text extraction; a PDF without a text layer goes to Tesseract |
 | `whisper` | audio | local faster-whisper (the `audio` extra) |
-| `audio-api` | audio | OpenAI's transcription endpoint or a Gemini model |
+| `audio-api` | audio | OpenAI's transcription endpoint, GPT-6.3 Astra or a Gemini model |
 
 Image folders hold JPEG, PNG, TIFF, BMP, GIF, WebP, JPEG 2000 (`.jp2`, `.j2k`),
 PBM, PGM or PPM files in natural sort order; MOBI covers `.mobi`, `.azw`, `.azw3`
@@ -872,17 +874,21 @@ transcribed; a document dropped while a run classifies it fails the item.
 
 ## Audio
 
-Audio files are MP3, WAV, M4A, MP4, MPGA, MPEG, WebM, FLAC, OGG, AAC or AIFF;
-OpenAI accepts `mp3`, `mp4`, `mpeg`, `mpga`, `m4a`, `wav` and `webm`, Gemini
-`wav`, `mp3`, `aiff`, `aac`, `ogg` and `flac`. `--method audio-api` runs on
-provider `openai` (default model `gpt-transcribe`) or `google` (default
-`gemini-3.6-flash`). A recording above the request limit (OpenAI 25 MB, Gemini
-20 MB) or longer than `--audio-chunk-seconds` is cut by FFmpeg into chunks,
-re-encoded as `audio_chunking.chunk_format`; each chunk is one unit. Local Whisper
-reads whole files unless `audio_chunking.apply_to_local` is set or `--pages`
-selects chunks. Output is plain text without timestamps or speakers, and audio
-has no batch mode. Chunk indices are positional, so a run with other chunk
-settings warns and transcribes the recording again; stored responses are kept.
+Audio files are MP3, WAV, M4A, MP4, MPGA, MPEG, WebM, FLAC, OGG, AAC or AIFF; OpenAI
+accepts `mp3`, `mp4`, `mpeg`, `mpga`, `m4a`, `wav` and `webm`, Gemini `wav`, `mp3`,
+`aiff`, `aac`, `ogg` and `flac`. `--method audio-api` runs on provider `openai` (default
+model `gpt-transcribe`) or `google` (default `gemini-3.6-flash`). A recording above the
+request limit (OpenAI 25 MB, Gemini 20 MB) or longer than `--audio-chunk-seconds` is cut
+by FFmpeg into chunks, re-encoded as `audio_chunking.chunk_format`; each chunk is one
+unit. Local Whisper reads whole files unless `audio_chunking.apply_to_local` is set or
+`--pages` selects chunks. `gpt-6.3-astra` transcribes through the Responses API: it
+takes `mp3`, `mpeg`, `mpga`, `wav`, `m4a`, `webm` and `ogg`, runs at `low` effort
+whatever `--reasoning-effort` says, and gets chunks of at most 20 minutes and 64 MiB of
+decoded audio, so a recording above 349 seconds is re-encoded first. OpenAI recommends
+the transcription endpoint for full transcripts. Output is plain text without timestamps
+or speakers, and audio has no batch mode. Chunk indices are positional, so a run with
+other chunk settings warns and transcribes the recording again; stored responses are
+kept.
 
 ## Output Contract
 
@@ -1013,7 +1019,7 @@ fails is transcribed synchronously.
 into the store, renders the affected documents in the formats of the run that
 submitted the batch (or in `--formats`) and deletes the batch's files at the
 provider; failed requests become placeholders for a rerun or `repair`. A refusal,
-a content-filter stop and an answer cut at the output-token limit, in every
+a content-filter stop and an answer cut at a token limit, in every
 response format, count as failed requests, in synchronous runs as in batches.
 A submission whose create got no confirmed response, or that a killed process
 left without a provider batch ID, is unresolved, and its pages are never

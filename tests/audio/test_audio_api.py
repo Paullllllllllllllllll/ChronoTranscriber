@@ -16,6 +16,7 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
+from openai.types.responses import Response
 
 from chronotranscriber import ext
 from chronotranscriber.common.retry import Decision, RunStopped
@@ -24,9 +25,10 @@ from chronotranscriber.llm.caller import CallEnv
 from chronotranscriber.llm.capabilities import CapabilityError
 from chronotranscriber.methods import audio_api
 from chronotranscriber.methods.audio_api import (
-    GOOGLE_AUDIO_PROMPT,
+    AUDIO_PROMPT,
     GoogleAudioBackend,
     OpenAIAudioBackend,
+    OpenAIAudioPartBackend,
     open_audio_backend,
 )
 from chronotranscriber.settings import AudioApi, RetrySettings, Timeouts
@@ -87,6 +89,7 @@ class _FakeAsyncOpenAI:
         self.closed = False
         self.audio = type("_Audio", (), {})()
         self.audio.transcriptions = _FakeTranscriptions(self)
+        self.responses = self.audio.transcriptions
         _FakeAsyncOpenAI.instances.append(self)
 
     async def close(self) -> None:
@@ -219,6 +222,11 @@ class TestOpenAudioBackend:
         assert isinstance(backend, OpenAIAudioBackend)
         assert (backend.model, backend.language) == ("gpt-transcribe-2026-01-01", "de")
         assert backend.extras.prompt == "Grain prices."
+
+    def test_a_model_with_audio_input_takes_audio_parts(self) -> None:
+        spec = make_spec(type="audio", method="audio-api", model="gpt-6.3-astra")
+        backend = open_audio_backend(spec, _env())
+        assert isinstance(backend, OpenAIAudioPartBackend)
 
 
 @pytest.mark.unit
@@ -593,8 +601,8 @@ class TestGoogle:
     @pytest.mark.parametrize(
         ("language", "expected"),
         [
-            ("German", f"{GOOGLE_AUDIO_PROMPT}\nThe recording is in German."),
-            (None, GOOGLE_AUDIO_PROMPT),
+            ("German", f"{AUDIO_PROMPT}\nThe recording is in German."),
+            (None, AUDIO_PROMPT),
         ],
         ids=["with-language", "default"],
     )
@@ -723,3 +731,114 @@ class TestGoogle:
         await backend.close()
         await backend.close()
         assert backend._caller._clients == {}
+
+
+def _body(text: str = "", **changes: Any) -> Response:
+    """Return a Responses API response with one output text."""
+    return Response.model_validate(
+        {
+            "id": "resp_1",
+            "object": "response",
+            "created_at": 0,
+            "model": "gpt-6.3-astra",
+            "status": "completed",
+            "output": [
+                {
+                    "type": "message",
+                    "id": "msg_1",
+                    "role": "assistant",
+                    "status": "completed",
+                    "content": [
+                        {"type": "output_text", "text": text, "annotations": []}
+                    ],
+                }
+            ],
+            "usage": {
+                "input_tokens": 100,
+                "output_tokens": 20,
+                "total_tokens": 120,
+                "input_tokens_details": {
+                    "cached_tokens": 40,
+                    "cache_write_tokens": 0,
+                },
+                "output_tokens_details": {"reasoning_tokens": 5},
+            },
+            "parallel_tool_calls": True,
+            "tool_choice": "auto",
+            "tools": [],
+            **changes,
+        }
+    )
+
+
+def _astra(env: CallEnv | None = None, **extras: Any) -> OpenAIAudioPartBackend:
+    return OpenAIAudioPartBackend(
+        "gpt-6.3-astra",
+        env=env or _env(),
+        language="de",
+        extras=AudioApi(**extras),
+    )
+
+
+@pytest.mark.unit
+class TestOpenAIAudioParts:
+    async def test_the_chunk_rides_as_an_audio_part(self, tmp_path: Path) -> None:
+        _queue(_body("Guten Tag."))
+        await _astra(prompt="Zurich").transcribe_audio_chunk(_payload(tmp_path))
+        (sent,) = _calls()
+        audio, instruction = sent["input"][0]["content"]
+        encoded = base64.b64encode(b"chunk-bytes").decode()
+        assert audio == {
+            "type": "input_audio",
+            "audio_url": f"data:audio/mpeg;base64,{encoded}",
+        }
+        assert instruction["type"] == "input_text"
+        assert sent["instructions"] == (
+            f"{AUDIO_PROMPT}\nThe recording is in de.\nZurich"
+        )
+        assert sent["reasoning"] == {"effort": "low"}
+        assert sent["max_output_tokens"] == 32768
+        assert "temperature" not in sent
+
+    async def test_text_and_usage_are_mapped(self, tmp_path: Path) -> None:
+        env = _env()
+        _queue(_body(" Guten Tag. "))
+        result = await _astra(env).transcribe_audio_chunk(_payload(tmp_path))
+        assert result["output_text"] == "Guten Tag."
+        assert result["usage"] == Usage(100, 20, 120, 40, 5).as_dict()
+        assert env.usage.get("audio") == Usage(100, 20, 120, 40, 5)
+
+    async def test_an_empty_transcript_is_the_no_text_placeholder(
+        self, tmp_path: Path
+    ) -> None:
+        _queue(_body(""))
+        result = await _astra().transcribe_audio_chunk(_payload(tmp_path))
+        assert result["output_text"] == NO_TRANSCRIBABLE_TEXT
+
+    async def test_a_truncated_transcript_fails_the_chunk(self, tmp_path: Path) -> None:
+        _queue(
+            _body(
+                "Guten",
+                status="incomplete",
+                incomplete_details={"reason": "max_output_tokens"},
+            )
+        )
+        result = await _astra().transcribe_audio_chunk(_payload(tmp_path))
+        assert (result["output_text"], result["error_type"]) == ("", "truncated")
+        assert result["usage"]["output_tokens"] == 20
+        assert len(_calls()) == 1
+
+    async def test_an_error_in_the_body_is_retried(self, tmp_path: Path) -> None:
+        failed = _body(
+            status="failed", output=[], error={"code": "server_error", "message": "x"}
+        )
+        _queue(failed, _body("Guten Tag."))
+        result = await _astra().transcribe_audio_chunk(_payload(tmp_path))
+        assert result["output_text"] == "Guten Tag."
+        assert len(_calls()) == 2
+
+    async def test_a_format_without_audio_part_is_refused(self, tmp_path: Path) -> None:
+        payload = _payload(tmp_path, name="rec_chunk_0001.flac")
+        result = await _astra().transcribe_audio_chunk(payload)
+        assert "does not accept '.flac'" in result["error"]
+        assert _calls() == []

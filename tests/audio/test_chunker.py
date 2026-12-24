@@ -212,3 +212,15 @@ class TestEstimateOutputBytesPerSecond:
             kwargs["source_bytes_per_second"] = source_rate
         estimate = estimate_output_bytes_per_second(fmt, sample_rate, mono, **kwargs)
         assert estimate == expected
+
+
+def test_a_recording_above_the_whole_file_length_is_cut_again() -> None:
+    specs = plan_chunks(
+        duration_seconds=500,
+        size_bytes=1_000_000,
+        target_seconds=600,
+        max_request_bytes=OPENAI_UPLOAD_LIMIT_BYTES,
+        output_bytes_per_second=8000,
+        whole_file_seconds=349,
+    )
+    assert [(s.start_seconds, s.duration_seconds) for s in specs] == [(0.0, 600.0)]

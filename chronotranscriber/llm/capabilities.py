@@ -39,6 +39,7 @@ __all__ = [
     "ensure_audio_support",
     "ensure_image_support",
     "supports_audio",
+    "takes_audio_parts",
 ]
 
 AUDIO_INPUT = "supports_audio_input"
@@ -90,6 +91,13 @@ def supports_audio(capabilities: Capabilities) -> bool:
     return bool(capabilities.extra(AUDIO_INPUT, False))
 
 
+def takes_audio_parts(capabilities: Capabilities) -> bool:
+    """Whether the model takes audio as a part of a chat request."""
+    return supports_audio(capabilities) and not capabilities.extra(
+        TRANSCRIPTION_ONLY, False
+    )
+
+
 def ensure_image_support(model_name: str, capabilities: Capabilities) -> None:
     """Raise ``CapabilityError`` unless the model accepts image input."""
     if not capabilities.supports_vision:
@@ -105,6 +113,6 @@ def ensure_audio_support(model_name: str, capabilities: Capabilities) -> None:
     if not supports_audio(capabilities):
         raise CapabilityError(
             f"Model '{model_name}' does not support audio inputs. Choose an "
-            "audio-capable model (gpt-transcribe or a gemini model) or the "
-            "whisper method."
+            "audio-capable model (gpt-transcribe, gpt-6.3-astra or a gemini "
+            "model) or the whisper method."
         )

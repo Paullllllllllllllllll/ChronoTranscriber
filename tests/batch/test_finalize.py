@@ -326,8 +326,8 @@ async def test_a_truncated_answer_fails_in_every_format(
     assert unit_texts(tmp_path) == [
         (
             "failed",
-            "[transcription error; code truncated; Response truncated at the "
-            "output-token limit: finish_reason=MAX_TOKENS]",
+            "[transcription error; code truncated; Response truncated at a "
+            "token limit: finish_reason=MAX_TOKENS]",
         )
     ]
 

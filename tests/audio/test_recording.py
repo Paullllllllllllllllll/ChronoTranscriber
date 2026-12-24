@@ -10,6 +10,7 @@ required.
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any
@@ -297,6 +298,26 @@ class TestAudioSettings:
         assert (settings.overlap_seconds, settings.chunk_format) == (2.5, "wav16")
         assert (settings.sample_rate, settings.mono) == (8000, False)
         assert settings.apply_to_local is True
+
+    @pytest.mark.parametrize(
+        ("model", "chunking", "target", "whole"),
+        [
+            ("gpt-transcribe", {}, 3600, math.inf),
+            ("gpt-6.3-astra", {}, 1200, 349),
+            ("gpt-6.3-astra", {"chunk_format": "copy"}, 349, 349),
+            ("gpt-6.3-astra", {"mono": False, "sample_rate": 44100}, 380, 349),
+        ],
+    )
+    def test_audio_parts_bound_the_length_of_a_request(
+        self, model: str, chunking: dict[str, Any], target: int, whole: float
+    ) -> None:
+        spec = make_spec(
+            type="audio", method="audio-api", model=model, audio_chunk_seconds=3600
+        )
+        settings = chunk_settings(
+            spec, make_settings(audio_chunking=AudioChunking(**chunking))
+        )
+        assert (settings.target_seconds, settings.whole_file_seconds) == (target, whole)
 
     def test_a_local_run_sends_the_file_whole_without_probing(
         self, sample_audio_file: Path, monkeypatch: pytest.MonkeyPatch

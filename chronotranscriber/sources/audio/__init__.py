@@ -11,10 +11,15 @@ the chunk stream (:mod:`.stream`) and the format tables (:mod:`.constants`).
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass
 from pathlib import Path
 
-from chronotranscriber.settings import Settings
+from chronotranscriber.llm.capabilities import (
+    detect_capabilities,
+    takes_audio_parts,
+)
+from chronotranscriber.settings import AudioChunking, Settings
 from chronotranscriber.sources.audio.chunker import (
     ChunkSpec,
     estimate_output_bytes_per_second,
@@ -23,6 +28,8 @@ from chronotranscriber.sources.audio.chunker import (
 from chronotranscriber.sources.audio.constants import (
     DEFAULT_MIN_CHUNK_SECONDS,
     GEMINI_INLINE_LIMIT_BYTES,
+    OPENAI_PART_DECODED_BYTES,
+    OPENAI_PART_MAX_SECONDS,
     OPENAI_UPLOAD_LIMIT_BYTES,
 )
 from chronotranscriber.sources.audio.ffmpeg import (
@@ -53,7 +60,8 @@ class ChunkSettings:
     """How the recordings of one run are cut.
 
     *provider* is the remote provider whose request limit applies; local
-    Whisper runs take OpenAI's.
+    Whisper runs take OpenAI's. *whole_file_seconds* is the longest
+    recording sent as it is; a longer one is cut and re-encoded.
     """
 
     provider: str
@@ -65,29 +73,60 @@ class ChunkSettings:
     mono: bool
     sample_rate: int
     apply_to_local: bool
+    whole_file_seconds: float = math.inf
+
+
+_NATIVE_BYTES_PER_SECOND = 48000 * 2 * 2
+"""Assumed decoded rate of a source recording: 48 kHz, 16-bit, stereo."""
+
+
+def _part_seconds(bytes_per_second: int) -> int:
+    """Return the seconds of audio OpenAI takes as one audio part.
+
+    *bytes_per_second* is the rate of the decoded audio.
+    """
+    return min(OPENAI_PART_MAX_SECONDS, OPENAI_PART_DECODED_BYTES // bytes_per_second)
+
+
+def _decoded_rate(chunking: AudioChunking) -> int:
+    """Return the decoded bytes per second of the chunks cut under *chunking*."""
+    if chunking.chunk_format == "copy":
+        return _NATIVE_BYTES_PER_SECOND
+    channels = 1 if chunking.mono or chunking.chunk_format == "wav16" else 2
+    return chunking.sample_rate * 2 * channels
 
 
 def chunk_settings(spec: RunSpec, settings: Settings) -> ChunkSettings:
     """Return the chunking values of a run.
 
     The request limit is ``audio_chunking.max_request_bytes``, else the limit
-    of the remote provider.
+    of the remote provider. A model that takes audio as an OpenAI audio part
+    also bounds the length of a chunk and of a recording sent whole.
     """
     provider = spec.model.provider if spec.method.name == "audio-api" else "openai"
     provider_limit = (
         GEMINI_INLINE_LIMIT_BYTES if provider == "google" else OPENAI_UPLOAD_LIMIT_BYTES
     )
     chunking = settings.audio_chunking
+    target_seconds, whole_file_seconds = spec.audio.chunk_seconds, math.inf
+    if (
+        spec.method.name == "audio-api"
+        and provider == "openai"
+        and takes_audio_parts(detect_capabilities(spec.model.model, provider))
+    ):
+        target_seconds = min(target_seconds, _part_seconds(_decoded_rate(chunking)))
+        whole_file_seconds = _part_seconds(_NATIVE_BYTES_PER_SECOND)
     return ChunkSettings(
         provider=provider,
         max_request_bytes=chunking.max_request_bytes or provider_limit,
-        target_seconds=spec.audio.chunk_seconds,
+        target_seconds=target_seconds,
         overlap_seconds=chunking.overlap_seconds,
         min_chunk_seconds=DEFAULT_MIN_CHUNK_SECONDS,
         chunk_format=chunking.chunk_format,
         mono=chunking.mono,
         sample_rate=chunking.sample_rate,
         apply_to_local=chunking.apply_to_local,
+        whole_file_seconds=whole_file_seconds,
     )
 
 
@@ -122,6 +161,7 @@ def _split(
         ),
         overlap_seconds=settings.overlap_seconds,
         min_chunk_seconds=settings.min_chunk_seconds,
+        whole_file_seconds=settings.whole_file_seconds,
     )
 
 

@@ -1,8 +1,9 @@
 """The audio-API method: recordings sent to a remote speech-to-text model.
 
-OpenAI's transcription endpoint or a Gemini model, as the run's provider
-says. Recordings above the provider's request limit are cut into chunks
-first (:mod:`chronotranscriber.methods.recording`).
+OpenAI's transcription endpoint, an OpenAI model that takes audio in the
+Responses API, or a Gemini model, as the run's model says. Recordings above
+the provider's request limits are cut into chunks first
+(:mod:`chronotranscriber.methods.recording`).
 
 Each backend turns one chunk into the response dict the page pipeline
 parses::
@@ -35,9 +36,11 @@ hooks, and each attempt is recorded as
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import itertools
 import logging
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -45,9 +48,18 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from openai import AsyncOpenAI, DefaultAsyncHttpxClient
 
 from chronotranscriber import ext
+from chronotranscriber.common.batch_openai import (
+    response_outcome,
+    response_text,
+    usage_from_body,
+)
 from chronotranscriber.common.capture import async_capture_hooks, redact_payloads
 from chronotranscriber.common.http_timeouts import build_httpx_timeout
-from chronotranscriber.common.responses import unwrap_raw_response
+from chronotranscriber.common.responses import (
+    ResponseOutcome,
+    body_error_of,
+    unwrap_raw_response,
+)
 from chronotranscriber.common.retry import (
     RetryEvent,
     RetryHooks,
@@ -61,8 +73,10 @@ from chronotranscriber.llm.caller import CallEnv, HttpAttempt
 from chronotranscriber.llm.capabilities import (
     detect_capabilities,
     ensure_audio_support,
+    takes_audio_parts,
 )
 from chronotranscriber.llm.client import get_api_key
+from chronotranscriber.llm.options import request_kwargs
 from chronotranscriber.llm.retrying import AttemptDecisions
 from chronotranscriber.llm.transcription import answer_object, usage_record
 from chronotranscriber.methods import Item, Job
@@ -75,6 +89,7 @@ from chronotranscriber.sources.audio.constants import (
     GEMINI_INLINE_LIMIT_BYTES,
     NO_TRANSCRIBABLE_TEXT,
     OPENAI_ALLOWED_EXTENSIONS,
+    OPENAI_PART_FORMATS,
 )
 from chronotranscriber.sources.audio.stream import AudioChunkPayload
 from chronotranscriber.spec import (
@@ -86,12 +101,13 @@ from chronotranscriber.spec import (
 )
 
 __all__ = [
-    "GOOGLE_AUDIO_PROMPT",
+    "AUDIO_PROMPT",
     "ROLE",
     "AudioApiTranscriber",
     "AudioBackend",
     "GoogleAudioBackend",
     "OpenAIAudioBackend",
+    "OpenAIAudioPartBackend",
     "build_response",
     "error_response",
     "open_audio_backend",
@@ -102,14 +118,14 @@ logger = logging.getLogger(__name__)
 ROLE = "audio"
 """The usage role of audio calls."""
 
-GOOGLE_AUDIO_PROMPT = (
+AUDIO_PROMPT = (
     "Transcribe the speech in this audio recording verbatim into plain text.\n"
     "Do not add timestamps, speaker labels, headings, or commentary.\n"
     "Output only the transcript."
 )
-GOOGLE_AUDIO_INSTRUCTION = "Please transcribe the speech in this audio recording."
-GOOGLE_AUDIO_MAX_OUTPUT_TOKENS = 32768
-GOOGLE_AUDIO_TEMPERATURE = 0.0
+AUDIO_INSTRUCTION = "Please transcribe the speech in this audio recording."
+AUDIO_MAX_OUTPUT_TOKENS = 32768
+AUDIO_TEMPERATURE = 0.0
 
 # Models that take ``languages[]`` and ``keywords[]`` lists, sent in
 # ``extra_body``; every other model takes the scalar ``language``.
@@ -187,6 +203,40 @@ def error_response(
     )
 
 
+def _stopped_response(
+    outcome: ResponseOutcome, *, provider: str, model: str, chunk_index: int
+) -> dict[str, Any]:
+    """Return the response dict of a chunk whose answer the provider stopped."""
+    failed = error_response(
+        outcome.message, provider=provider, model=model, chunk_index=chunk_index
+    )
+    failed["error_type"] = outcome.kind
+    return failed
+
+
+def _audio_model(provider: str, model: str) -> ModelSpec:
+    """Return the fixed options of a chat model that transcribes audio parts."""
+    return ModelSpec(
+        provider=provider,
+        model=model,
+        endpoint=None,
+        reasoning_effort="none",
+        verbosity=DEFAULT_VERBOSITY,
+        max_output_tokens=AUDIO_MAX_OUTPUT_TOKENS,
+        temperature=AUDIO_TEMPERATURE,
+        top_p=DEFAULT_TOP_P,
+        service_tier=DEFAULT_SERVICE_TIER,
+        response_format="text",
+    )
+
+
+def _system_prompt(language: str) -> str:
+    """Return the prompt sent with an audio part, with the language if set."""
+    if language:
+        return f"{AUDIO_PROMPT}\nThe recording is in {language}."
+    return AUDIO_PROMPT
+
+
 def _token_usage(usage: Any) -> Usage:
     """Return the tokens of a transcription response's usage.
 
@@ -216,6 +266,7 @@ class OpenAIAudioBackend:
     """
 
     provider_name = "openai"
+    extensions: Collection[str] = OPENAI_ALLOWED_EXTENSIONS
 
     def __init__(
         self,
@@ -312,6 +363,31 @@ class OpenAIAudioBackend:
             kwargs["language"] = self.language
         return kwargs
 
+    async def _send(self, client: Any, kwargs: dict[str, Any]) -> Any:
+        """Send one request through the SDK client."""
+        return await client.audio.transcriptions.create(**kwargs)
+
+    def _usage(self, response: Any) -> Usage:
+        """Return the tokens a response reports."""
+        return _token_usage(getattr(response, "usage", None))
+
+    def _outcome(self, response: Any) -> ResponseOutcome:
+        """Return how a response ended."""
+        return ResponseOutcome("ok")
+
+    def _answer(self, response: Any, chunk_index: int) -> dict[str, Any]:
+        """Return the response dict of a chunk that got a response."""
+        usage = self._usage(response)
+        return build_response(
+            output_text=str(getattr(response, "text", "") or ""),
+            provider=self.provider_name,
+            model=self.model,
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
+            total_tokens=usage.total_tokens,
+            metadata={"chunk_index": chunk_index},
+        )
+
     def _record(self, usage: Usage) -> None:
         self.env.record(ROLE, usage)
 
@@ -340,18 +416,18 @@ class OpenAIAudioBackend:
                 )
                 try:
                     with http.capturing():
-                        response = await call.client.audio.transcriptions.create(
-                            **kwargs
-                        )
+                        response = await self._send(call.client, kwargs)
                 except Exception as exc:
                     decisions.failed(call, exc)
                     self._record(call.usage)
                     await http.store(usage=call.usage, error=exc)
                     raise
-                usage = _token_usage(getattr(response, "usage", None))
+                usage = self._usage(response)
                 call.commit(usage)
                 self._record(call.usage)
-                await http.store(response=response, usage=usage)
+                await http.store(
+                    response=response, usage=usage, outcome=self._outcome(response)
+                )
                 return response
 
         hooks = RetryHooks(
@@ -380,10 +456,10 @@ class OpenAIAudioBackend:
     ) -> dict[str, Any]:
         """Transcribe one chunk; see :class:`AudioBackend`."""
         suffix = payload.path.suffix.lower()
-        if suffix not in OPENAI_ALLOWED_EXTENSIONS:
-            allowed = ", ".join(sorted(OPENAI_ALLOWED_EXTENSIONS))
+        if suffix not in self.extensions:
+            allowed = ", ".join(sorted(self.extensions))
             return error_response(
-                f"OpenAI transcription does not accept '{suffix}' files "
+                f"OpenAI model {self.model} does not accept '{suffix}' files "
                 f"(allowed: {allowed}). {_FORMAT_HINT}",
                 provider=self.provider_name,
                 model=self.model,
@@ -405,16 +481,7 @@ class OpenAIAudioBackend:
                 model=self.model,
                 chunk_index=payload.index,
             )
-        usage = _token_usage(getattr(response, "usage", None))
-        return build_response(
-            output_text=str(getattr(response, "text", "") or ""),
-            provider=self.provider_name,
-            model=self.model,
-            input_tokens=usage.input_tokens,
-            output_tokens=usage.output_tokens,
-            total_tokens=usage.total_tokens,
-            metadata={"chunk_index": payload.index},
-        )
+        return self._answer(response, payload.index)
 
     async def close(self) -> None:
         """Close every client."""
@@ -424,6 +491,92 @@ class OpenAIAudioBackend:
                 await client.close()
             except Exception as exc:  # noqa: BLE001 - close never raises
                 logger.debug("Error closing OpenAI audio client: %s", exc)
+
+
+class OpenAIAudioPartBackend(OpenAIAudioBackend):
+    """Transcribe chunks with an OpenAI model that takes audio input.
+
+    The recording rides as an ``input_audio`` data URL in a Responses API
+    request, sent through the SDK because langchain-openai drops audio parts
+    from Responses requests. The model runs at its lowest reasoning effort;
+    ``audio_api.prompt`` and the language join the prompt.
+    """
+
+    extensions = OPENAI_PART_FORMATS.keys()
+
+    def __init__(
+        self,
+        model: str,
+        *,
+        env: CallEnv,
+        language: str | None = None,
+        extras: AudioApi | None = None,
+    ) -> None:
+        """Check the model and build the client; see the base class."""
+        super().__init__(model, env=env, language=language, extras=extras)
+        self._options = request_kwargs(
+            _audio_model(self.provider_name, self.model), env.settings
+        )
+
+    def request_kwargs(
+        self, filename: str, data: bytes, mime_type: str
+    ) -> dict[str, Any]:
+        """Return the ``responses.create`` keyword arguments."""
+        media_type = OPENAI_PART_FORMATS[Path(filename).suffix.lower()]
+        encoded = base64.b64encode(data).decode("ascii")
+        hint = self.extras.prompt.strip()
+        prompt = _system_prompt(self.language)
+        return {
+            "model": self.model,
+            "instructions": f"{prompt}\n{hint}" if hint else prompt,
+            "input": [
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "input_audio",
+                            "audio_url": f"data:{media_type};base64,{encoded}",
+                        },
+                        {"type": "input_text", "text": AUDIO_INSTRUCTION},
+                    ],
+                }
+            ],
+            **self._options,
+        }
+
+    async def _send(self, client: Any, kwargs: dict[str, Any]) -> Any:
+        """Send one request; an error in the response body is raised."""
+        response = await client.responses.create(**kwargs)
+        error = body_error_of(response.model_dump_json())
+        if error is not None:
+            error.usage = self._usage(response)
+            raise error
+        return response
+
+    def _usage(self, response: Any) -> Usage:
+        return usage_from_body(response.model_dump(mode="json"))
+
+    def _outcome(self, response: Any) -> ResponseOutcome:
+        return response_outcome(response.model_dump(mode="json"))
+
+    def _answer(self, response: Any, chunk_index: int) -> dict[str, Any]:
+        outcome = self._outcome(response)
+        if outcome.stops_page:
+            answer = _stopped_response(
+                outcome,
+                provider=self.provider_name,
+                model=self.model,
+                chunk_index=chunk_index,
+            )
+        else:
+            answer = build_response(
+                output_text=response_text(response.model_dump(mode="json")),
+                provider=self.provider_name,
+                model=self.model,
+                metadata={"chunk_index": chunk_index},
+            )
+        answer["usage"] = self._usage(response).as_dict()
+        return answer
 
 
 class GoogleAudioBackend:
@@ -453,28 +606,14 @@ class GoogleAudioBackend:
         self.env = env
         self.language = (language or "").strip()
         self.max_output_tokens = min(
-            GOOGLE_AUDIO_MAX_OUTPUT_TOKENS, capabilities.max_output_tokens
+            AUDIO_MAX_OUTPUT_TOKENS, capabilities.max_output_tokens
         )
-        spec = ModelSpec(
-            provider=self.provider_name,
-            model=self.model,
-            endpoint=None,
-            reasoning_effort="none",
-            verbosity=DEFAULT_VERBOSITY,
-            max_output_tokens=GOOGLE_AUDIO_MAX_OUTPUT_TOKENS,
-            temperature=GOOGLE_AUDIO_TEMPERATURE,
-            top_p=DEFAULT_TOP_P,
-            service_tier=DEFAULT_SERVICE_TIER,
-            response_format="text",
+        self._caller = env.caller(
+            ROLE,
+            _audio_model(self.provider_name, self.model),
+            overrides={"timeout": None},
         )
-        self._caller = env.caller(ROLE, spec, overrides={"timeout": None})
         logger.info("Google audio backend ready: model=%s", self.model)
-
-    def system_prompt(self) -> str:
-        """Return the prompt sent with the audio part, with the language."""
-        if self.language:
-            return f"{GOOGLE_AUDIO_PROMPT}\nThe recording is in {self.language}."
-        return GOOGLE_AUDIO_PROMPT
 
     def messages(self, audio_base64: str, mime_type: str) -> list[Any]:
         """Return the system and user messages for one chunk.
@@ -483,7 +622,7 @@ class GoogleAudioBackend:
         inline-data part.
         """
         content: list[str | dict[str, Any]] = [
-            {"type": "text", "text": GOOGLE_AUDIO_INSTRUCTION},
+            {"type": "text", "text": AUDIO_INSTRUCTION},
             {
                 "type": "file",
                 "source_type": "base64",
@@ -492,20 +631,18 @@ class GoogleAudioBackend:
             },
         ]
         return [
-            SystemMessage(content=self.system_prompt()),
+            SystemMessage(content=_system_prompt(self.language)),
             HumanMessage(content=content),
         ]
 
     def _response(self, result: StructuredResult, chunk_index: int) -> dict[str, Any]:
         if result.stopped:
-            failed = error_response(
-                result.outcome.message,
+            return _stopped_response(
+                result.outcome,
                 provider=self.provider_name,
                 model=self.model,
                 chunk_index=chunk_index,
             )
-            failed["error_type"] = result.outcome.kind
-            return failed
         message = unwrap_raw_response(result.response)
         metadata: dict[str, Any] = {"chunk_index": chunk_index}
         raw_metadata = getattr(message, "response_metadata", None)
@@ -591,7 +728,12 @@ def open_audio_backend(spec: RunSpec, env: CallEnv) -> AudioBackend:
     model = spec.model
     language = spec.audio.language
     if model.provider == "openai":
-        return OpenAIAudioBackend(
+        backend = (
+            OpenAIAudioPartBackend
+            if takes_audio_parts(detect_capabilities(model.model, "openai"))
+            else OpenAIAudioBackend
+        )
+        return backend(
             model.model, env=env, language=language, extras=env.settings.audio_api
         )
     if model.provider == "google":

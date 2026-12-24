@@ -21,6 +21,7 @@ from chronotranscriber.llm.caller import CallEnv
 from chronotranscriber.methods.audio_api import (
     GoogleAudioBackend,
     OpenAIAudioBackend,
+    OpenAIAudioPartBackend,
 )
 from chronotranscriber.settings import RetrySettings
 from chronotranscriber.sources.audio.constants import NO_TRANSCRIBABLE_TEXT
@@ -39,6 +40,13 @@ REFUSAL = (
     b'{"error": {"message": "This request was rejected by the content policy.",'
     b' "type": "invalid_request_error", "param": null,'
     b' "code": "content_policy_violation"}}'
+)
+TRUNCATED = (
+    b'{"id": "resp_1", "object": "response", "status": "incomplete",'
+    b' "incomplete_details": {"reason": "max_output_tokens"},'
+    b' "output": [{"type": "message", "content":'
+    b' [{"type": "output_text", "text": "Gr"}]}],'
+    b' "usage": {"input_tokens": 120, "output_tokens": 9, "total_tokens": 129}}'
 )
 SERVER_ERROR = (
     b'{"error": {"message": "The server had an error.", "type": "server_error",'
@@ -144,6 +152,23 @@ class TestOpenAI:
         (record,) = recorder.records
         assert bodies(recorder.records) == [MALFORMED]
         assert (record.http_status, record.error_type) == (200, "JSONDecodeError")
+
+    def test_a_truncated_audio_part_answer_is_one_failed_record(
+        self, network: MockNetwork, recorder: Recorder, tmp_path: Path
+    ) -> None:
+        network.answers = [(200, TRUNCATED)]
+        backend = OpenAIAudioPartBackend("gpt-6.3-astra", env=_env())
+
+        response = _transcribe(backend, tmp_path, recorder)
+
+        assert response["error_type"] == "truncated"
+        (record,) = recorder.records
+        assert bodies(recorder.records) == [TRUNCATED]
+        assert (record.http_status, record.error_type) == (200, "truncated")
+        assert record.usage is not None and record.usage["total_tokens"] == 129
+        audio = record.request["input"][0]["content"][0]
+        assert audio["type"] == "input_audio"
+        assert audio["audio_url"].startswith("<omitted data:audio/mpeg;base64")
 
     def test_a_refusal_is_one_record(
         self, network: MockNetwork, recorder: Recorder, tmp_path: Path

@@ -146,7 +146,7 @@ def test_models_without_thinking_keep_their_samplers() -> None:
 @pytest.mark.parametrize(
     ("model", "levels"),
     [
-        ("claude-opus-5-5", [None, "low", "low", "medium", "high", "xhigh", "max"]),
+        ("claude-opus-5-5", ["low", "low", "low", "medium", "high", "xhigh", "max"]),
         ("claude-sonnet-5-5", [None, "low", "low", "medium", "high", "xhigh", "max"]),
         ("claude-opus-4-7", [None, "low", "low", "medium", "high", "xhigh", "max"]),
         ("claude-sonnet-4-6", [None, "low", "low", "medium", "high", "high", "max"]),

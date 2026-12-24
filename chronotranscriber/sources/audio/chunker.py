@@ -94,6 +94,7 @@ def plan_chunks(
     output_bytes_per_second: float,
     overlap_seconds: float = 0.0,
     min_chunk_seconds: int = DEFAULT_MIN_CHUNK_SECONDS,
+    whole_file_seconds: float = math.inf,
 ) -> list[ChunkSpec]:
     """Plan the segments a recording is cut into before submission.
 
@@ -122,6 +123,7 @@ def plan_chunks(
             (see :func:`estimate_output_bytes_per_second`).
         overlap_seconds: Audio repeated at each boundary; 0 disables overlap.
         min_chunk_seconds: Lower bound on the effective chunk length.
+        whole_file_seconds: The longest recording sent untouched.
 
     Returns:
         A non-empty list of specs with contiguous 0-based indices.
@@ -130,7 +132,8 @@ def plan_chunks(
         # Nothing to plan against: the provider reports an oversized file.
         return [ChunkSpec(index=0, start_seconds=0.0, duration_seconds=None)]
 
-    if size_bytes <= max_request_bytes and duration_seconds <= target_seconds:
+    whole_limit = min(float(target_seconds), whole_file_seconds)
+    if size_bytes <= max_request_bytes and duration_seconds <= whole_limit:
         return [ChunkSpec(index=0, start_seconds=0.0, duration_seconds=None)]
 
     rate = output_bytes_per_second if output_bytes_per_second > 0 else 1.0

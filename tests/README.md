@@ -14,8 +14,9 @@ tests/
 ├── batch/                 # batch submit, check, finalize, reconcile, cancel
 │                          # and repair on the store, over fake batch APIs
 ├── cli/                   # the console script: help, contract, warnings
-├── common/                # chronotranscriber/common/: hash check, SQLite,
-│                          # store, capture and the batch backends
+├── common/                # chronotranscriber/common/: hash check, store, batch
+│                          # backends, images, retries, options, wizard;
+│                          # the same files in every sibling tool
 ├── core/                  # plan and run, spec, settings, events, extension
 │                          # seam, store runs and the package structure
 ├── images/                # page sources, Tesseract, preprocessing, image settings
@@ -159,9 +160,8 @@ Async tests need no marker: `asyncio_mode = "auto"` is set.
 
 Shared fixtures live in `tests/conftest.py`: `write_guard` from the
 harness, the `make_spec`, `make_settings` and `make_job` builders, the
-mock audio configuration, temp directories and sample files, mock API
-clients and batch handles, and the environment fixtures
-`mock_env_no_api_keys` and `mock_env_with_openai_key`.
+mock audio backend, `sample_audio_file`, `temp_dir` and
+`mock_env_with_openai_key`.
 The characterization fixtures (`default_context`, `fake_llm`, `fake_audio`,
 `golden`, `case_root`, `project_context`) live in
 `tests/characterization/conftest.py`. Consult both files for the

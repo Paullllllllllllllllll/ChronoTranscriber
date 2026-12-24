@@ -1304,7 +1304,6 @@ class _Session:
                     image_base64=page.base64,
                     mime_type=page.mime_type,
                     image_detail=detail,
-                    order_index=page.index,
                 ),
             )
             for page in pages

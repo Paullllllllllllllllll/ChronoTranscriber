@@ -11,7 +11,7 @@ import pymupdf
 import pytest
 
 import chronotranscriber.run as core
-from chronotranscriber.common.testing import FakeRequest
+from chronotranscriber.common.testing import FakeRequest, skip_waits
 from chronotranscriber.common.usage import Usage
 from tests.conftest import make_settings, make_spec
 from tests.llm import helpers
@@ -25,8 +25,6 @@ PAGE: dict[str, Any] = {
     "no_transcribable_text": False,
     "transcription_not_possible": False,
 }
-_REAL_SLEEP = asyncio.sleep
-HEARTBEAT_TASK = "lease-heartbeat"
 
 
 def _pdf(path: Path, pages: int) -> Path:
@@ -52,22 +50,13 @@ def _responder() -> Callable[[FakeRequest], Any]:
     return answer
 
 
-async def _yield_only(delay: float, result: Any = None) -> Any:
-    """Only yield, except in the lease heartbeat, which keeps its interval."""
-    task = asyncio.current_task()
-    if task is not None and task.get_name() == HEARTBEAT_TASK:
-        return await _REAL_SLEEP(delay, result)
-    await _REAL_SLEEP(0)
-    return result
-
-
 @pytest.fixture
 def scripted_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[core.RunResult, RecordingExt]:
     """Run a two-page PDF; the first transcription attempt fails."""
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
-    monkeypatch.setattr(asyncio, "sleep", _yield_only)
+    skip_waits(monkeypatch)
     recorder = RecordingExt().install(monkeypatch)
     helpers.install(monkeypatch, [_responder()])
     settings = make_settings(rate_limits=((100_000, 1),))

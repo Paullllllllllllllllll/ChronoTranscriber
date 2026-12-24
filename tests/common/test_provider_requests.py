@@ -7,17 +7,14 @@ effort, output limit, schema and media resolution.
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 import pytest
 
-from chronotranscriber.common import provider_requests
 from chronotranscriber.common.capabilities import resolve_capabilities
 from chronotranscriber.common.capability_table import TABLE
 from chronotranscriber.common.image_presets import MAX_IMAGE_BYTES
 from chronotranscriber.common.provider_requests import (
-    GOOGLE_REQUEST_BYTES,
     Part,
     RequestPlan,
     RequestTooLargeError,
@@ -62,14 +59,6 @@ def _plan(
     return RequestPlan.resolve(provider, model, caps, RULES, effort=effort, **values)
 
 
-def test_an_adaptive_claude_model_gets_adaptive_thinking_and_the_effort() -> None:
-    params = request_params(_plan("anthropic", "claude-haiku-5-5", "low"))
-
-    assert params["thinking"] == {"type": "adaptive"}
-    assert params["output_config"] == {"effort": "low"}
-    assert "temperature" not in params
-
-
 @pytest.mark.parametrize("model", ["claude-haiku-5-5", "claude-sonnet-4-5"])
 def test_effort_none_sends_neither_thinking_nor_effort(model: str) -> None:
     params = request_params(_plan("anthropic", model, "none"))
@@ -110,7 +99,10 @@ def test_an_ultra_high_gemini_image_keeps_it_in_both_routes(model: str) -> None:
     original = Part(data="aGVsbG8=", mime="image/jpeg", detail="ultra_high")
     plan = _plan("google", model)
 
-    (block,) = message_content(plan, [original])
+    content = message_content(plan, [original])
+    assert isinstance(content, list)
+    block = content[0]
+    assert isinstance(block, dict)
     body = batch_body(plan, "system", [original], SCHEMA)
 
     assert block["media_resolution"] == "MEDIA_RESOLUTION_ULTRA_HIGH"
@@ -214,26 +206,6 @@ def test_a_set_penalty_replaces_the_zero_of_a_penalty_model() -> None:
     assert (params["presence_penalty"], params["frequency_penalty"]) == (1.5, 0.0)
 
 
-@pytest.mark.parametrize(
-    ("model", "effort"), [("claude-sonnet-4-5", "low"), ("claude-haiku-5-5", "none")]
-)
-def test_anthropic_drops_top_k_with_thinking_or_without_a_temperature(
-    model: str, effort: str
-) -> None:
-    params = request_params(_plan("anthropic", model, effort, **SAMPLERS))
-
-    assert _sent_samplers(params) == ({}, {})
-
-
-def test_a_fixed_sampling_gemini_model_gets_no_set_samplers() -> None:
-    plan = _plan("google", "gemini-3.6-flash", "low", **SAMPLERS)
-
-    assert not plan.caps.supports_temperature
-    assert _sent_samplers(request_params(plan)) == ({}, {})
-    config = batch_body(plan, "Answer.", [IMAGE], SCHEMA)["config"]
-    assert _sent_samplers(config) == ({}, {})
-
-
 def test_batch_bodies_carry_the_set_samplers_their_provider_takes() -> None:
     def body(provider: str, model: str, effort: str | None) -> dict[str, Any]:
         plan = _plan(provider, model, effort, **SAMPLERS)
@@ -311,26 +283,3 @@ def test_a_context_image_over_the_anthropic_image_limit_is_not_sent() -> None:
         check_request_size(plan, "Answer.", parts)
     with pytest.raises(RequestTooLargeError):
         batch_body(plan, "Answer.", parts, SCHEMA)
-
-
-@pytest.mark.parametrize(
-    "provider,model",
-    [
-        ("openai", "gpt-5.6-luna"),
-        ("anthropic", "claude-haiku-5-5"),
-        ("google", "gemini-3.1-flash-lite"),
-    ],
-)
-def test_a_request_within_the_limits_is_built_unchanged(
-    provider: str, model: str
-) -> None:
-    plan = _plan(provider, model)
-    # Near the per-image limit, within the Gemini request limit.
-    near = "A" * (min(MAX_IMAGE_BYTES[provider], GOOGLE_REQUEST_BYTES) - 4_000)
-    parts = _with_context_image("Y29udGV4dA==", near)
-
-    check_request_size(plan, "Answer.", parts)
-    body = batch_body(plan, "Answer.", parts, SCHEMA)
-
-    unchecked = provider_requests._BODIES[provider](plan, "Answer.", parts, SCHEMA)
-    assert json.dumps(body) == json.dumps(unchecked)

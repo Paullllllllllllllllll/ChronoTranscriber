@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import argparse
-import asyncio
 import dataclasses
 import io
 import sys
-import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -16,7 +14,7 @@ import pytest
 from rich.console import Console
 
 import chronotranscriber.run as core
-from chronotranscriber.common.testing import KEEP, ScriptedPrompter
+from chronotranscriber.common.testing import KEEP, ScriptedPrompter, skip_waits
 from chronotranscriber.common.wizard import BACK, Review
 from chronotranscriber.ui import app
 from chronotranscriber.ui.session import TASKS, RunRequest, TaskFlow
@@ -27,7 +25,6 @@ from tests.characterization.seams import replace
 from tests.ui.conftest import DUMMY_KEYS, SettingsWriter
 
 INTERRUPT = object()
-_ASYNC_SLEEP = asyncio.sleep
 
 
 class _Tty(io.StringIO):
@@ -45,11 +42,6 @@ class _Interrupting(ScriptedPrompter):
         return answer
 
 
-async def _yield_only(_delay: float, result: Any = None) -> Any:
-    await _ASYNC_SLEEP(0)
-    return result
-
-
 @pytest.fixture
 def fake_llm(monkeypatch: pytest.MonkeyPatch) -> FakeLLM:
     """Install the characterization FakeLLM, the dummy keys and instant sleeps."""
@@ -58,8 +50,7 @@ def fake_llm(monkeypatch: pytest.MonkeyPatch) -> FakeLLM:
         replace(monkeypatch, module_name, name, controller.constructor(name))
     for name, value in DUMMY_KEYS.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr(time, "sleep", lambda _seconds: None)
-    monkeypatch.setattr(asyncio, "sleep", _yield_only)
+    skip_waits(monkeypatch)
     return controller
 
 

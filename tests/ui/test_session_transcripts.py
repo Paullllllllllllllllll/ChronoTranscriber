@@ -13,7 +13,6 @@ with temp paths and durations replaced by placeholders.
 from __future__ import annotations
 
 import argparse
-import asyncio
 import dataclasses
 import difflib
 import io
@@ -21,7 +20,6 @@ import os
 import re
 import shlex
 import shutil
-import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -32,7 +30,12 @@ from rich.console import Console
 
 from chronotranscriber import ext
 from chronotranscriber.cli.parser import build_parser
-from chronotranscriber.common.testing import KEEP, ScriptedPrompter, WriteGuard
+from chronotranscriber.common.testing import (
+    KEEP,
+    ScriptedPrompter,
+    WriteGuard,
+    skip_waits,
+)
 from chronotranscriber.common.wizard import BACK, command_display
 from chronotranscriber.llm import prompts
 from chronotranscriber.settings import Settings, load, resolve
@@ -57,20 +60,6 @@ PUBLIC_SCHEMAS = (
 
 _COMMAND_HEADER = "Equivalent command:"
 _DURATION_RE = re.compile(r"(Run time: |Waiting )\d+(?:\.\d+)?s\b")
-_ASYNC_SLEEP = asyncio.sleep
-HEARTBEAT_TASK = "lease-heartbeat"
-
-
-async def _yield_only(delay: float, result: Any = None) -> Any:
-    """Stand-in for ``asyncio.sleep`` that only yields to the event loop.
-
-    The store's lease heartbeat keeps its real interval, so it does not spin.
-    """
-    task = asyncio.current_task()
-    if task is not None and task.get_name() == HEARTBEAT_TASK:
-        return await _ASYNC_SLEEP(delay, result)
-    await _ASYNC_SLEEP(0)
-    return result
 
 
 @dataclasses.dataclass(frozen=True)
@@ -304,8 +293,7 @@ def test_recorded_session(
 ) -> None:
     for name, value in DUMMY_KEYS.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr(time, "sleep", lambda _seconds: None)
-    monkeypatch.setattr(asyncio, "sleep", _yield_only)
+    skip_waits(monkeypatch)
     case.install(monkeypatch, tmp_path)
     _public_schemas(tmp_path / "schemas", monkeypatch)
     source = case.make_input(tmp_path)

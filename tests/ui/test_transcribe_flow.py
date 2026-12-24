@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import argparse
-import asyncio
 import io
-import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -13,7 +11,12 @@ from typing import Any
 import pytest
 from rich.console import Console
 
-from chronotranscriber.common.testing import KEEP, ScriptedPrompter, WriteGuard
+from chronotranscriber.common.testing import (
+    KEEP,
+    ScriptedPrompter,
+    WriteGuard,
+    skip_waits,
+)
 from chronotranscriber.common.wizard import Decision, Outcome, State
 from chronotranscriber.spec import OPTIONS, parse
 from chronotranscriber.ui.review import PROGRAM
@@ -24,18 +27,6 @@ from tests.characterization.inputs import make_scanned_pdf
 from tests.characterization.seams import replace
 from tests.ui.conftest import DUMMY_KEYS
 
-_ASYNC_SLEEP = asyncio.sleep
-HEARTBEAT_TASK = "lease-heartbeat"
-
-
-async def _yield_only(delay: float, result: Any = None) -> Any:
-    """Only yield, except in the lease heartbeat, which keeps its interval."""
-    task = asyncio.current_task()
-    if task is not None and task.get_name() == HEARTBEAT_TASK:
-        return await _ASYNC_SLEEP(delay, result)
-    await _ASYNC_SLEEP(0)
-    return result
-
 
 @pytest.fixture
 def fake_llm(monkeypatch: pytest.MonkeyPatch) -> FakeLLM:
@@ -45,8 +36,7 @@ def fake_llm(monkeypatch: pytest.MonkeyPatch) -> FakeLLM:
         replace(monkeypatch, module_name, name, controller.constructor(name))
     for name, value in DUMMY_KEYS.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr(time, "sleep", lambda _seconds: None)
-    monkeypatch.setattr(asyncio, "sleep", _yield_only)
+    skip_waits(monkeypatch)
     return controller
 
 
@@ -159,7 +149,7 @@ def test_a_dry_run_session_writes_nothing(
     )
     assert outcome.answers["dry_run"] is True
     before = _files(two_pages.parent, out)
-    write_guard.start([tmp_path / "home", tmp_path / "tmp"])
+    write_guard.start([tmp_path / "home"])
     try:
         code, screen = _execute(session, outcome)
         stray = write_guard.consume()

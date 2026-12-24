@@ -1,4 +1,4 @@
-# ChronoTranscriber v1.20.0
+# ChronoTranscriber v1.20.1
 
 <img src="assets/logo.svg" alt="ChronoTranscriber logo" width="64" align="right">
 
@@ -1194,8 +1194,10 @@ settings blocks, item and page selection, structured calls, retry, rate
 limiting, images, image presets, model capability table, provider request
 builders and options, capture, SQLite writer, store, batch backends and batch
 reconciliation, interrupt handling, the heartbeat file) vendored byte-identically
-across the sibling tools: `common/MANIFEST.json` pins each file by its SHA-256,
-and `tests/common/test_manifest.py` fails when a copy drifts. Each tool passes
+across the sibling tools: `common/MANIFEST.json` pins each file by its SHA-256.
+Their tests in `tests/common/` are the same in every tool apart from the package
+name, pinned by a manifest of their own, and `tests/common/test_manifest.py`
+fails when a copy of either drifts. Each tool passes
 its own values to the shared presets and request options: ChronoTranscriber's
 image presets are `IMAGE_PRESETS` in `spec.py`, its request rules `RULES` in
 `llm/options.py`. The option rows every tool declares (model, images, output

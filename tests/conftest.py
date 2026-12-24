@@ -13,7 +13,6 @@ a test installed.
 from __future__ import annotations
 
 import dataclasses
-import json
 import logging
 import os
 import socket
@@ -24,7 +23,7 @@ import wave
 from collections.abc import Generator, Iterator
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -36,6 +35,7 @@ from chronotranscriber.common.testing import (
     home_env,
     is_loopback_address,
     is_secret_env_var,
+    reuse_ssl_contexts,
 )
 from chronotranscriber.settings import Settings
 from chronotranscriber.spec import RunSpec, resolve_spec
@@ -164,6 +164,7 @@ def pytest_configure(config: pytest.Config) -> None:
     env.update(dict.fromkeys(xdg_names, str(session_home)))
     for name, value in env.items():
         _set_session_env(name, value)
+    reuse_ssl_contexts()
     _install_write_guard()
 
 
@@ -307,12 +308,10 @@ def _hermetic(
     import chronotranscriber.settings as settings_module
 
     home = tmp_path / "home"
-    temp = tmp_path / "tmp"
-    for directory in (home, temp):
-        directory.mkdir()
+    home.mkdir()
     for name, value in home_env(home).items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr(tempfile, "tempdir", str(temp))
+    monkeypatch.setattr(tempfile, "tempdir", str(home))
 
     monkeypatch.setattr(
         settings_module,
@@ -423,164 +422,9 @@ def temp_dir(tmp_path: Path) -> Generator[Path]:
     yield out_dir
 
 
-@pytest.fixture
-def temp_input_dir(temp_dir: Path) -> Path:
-    """Create a temporary input directory structure."""
-    input_dir = temp_dir / "input"
-    input_dir.mkdir(parents=True, exist_ok=True)
-    return input_dir
-
-
-@pytest.fixture
-def temp_output_dir(temp_dir: Path) -> Path:
-    """Create a temporary output directory structure."""
-    output_dir = temp_dir / "output"
-    output_dir.mkdir(parents=True, exist_ok=True)
-    return output_dir
-
-
-@pytest.fixture
-def sample_image_folder(temp_input_dir: Path) -> Path:
-    """Create a sample image folder with placeholder images."""
-    img_folder = temp_input_dir / "test_images"
-    img_folder.mkdir(parents=True, exist_ok=True)
-
-    # Placeholder image files: empty files with image extensions.
-    for i in range(3):
-        (img_folder / f"page_{i + 1:03d}.png").write_bytes(b"")
-
-    return img_folder
-
-
-@pytest.fixture
-def sample_pdf_file(temp_input_dir: Path) -> Path:
-    """Create a placeholder PDF file for testing."""
-    pdf_path = temp_input_dir / "test_document.pdf"
-    # A PDF header only: not a valid PDF, but enough for path tests.
-    pdf_path.write_bytes(b"%PDF-1.4\n")
-    return pdf_path
-
-
-@pytest.fixture
-def sample_text_file(temp_input_dir: Path) -> Path:
-    """Create a sample text file for testing."""
-    txt_path = temp_input_dir / "sample_transcription.txt"
-    txt_path.write_text(
-        "Page 1:\nThis is sample transcription text.\n\n"
-        "Page 2:\n[transcription error: page_002.png]\n\n"
-        "Page 3:\n[No transcribable text]\n",
-        encoding="utf-8",
-    )
-    return txt_path
-
-
-# =============================================================================
-# Mock API Client Fixtures
-# =============================================================================
-
-
-@pytest.fixture
-def mock_openai_response() -> dict[str, Any]:
-    """Provide a mock OpenAI API response."""
-    return {
-        "id": "resp_test123",
-        "object": "response",
-        "created": 1234567890,
-        "model": "gpt-4o",
-        "output": [
-            {
-                "type": "message",
-                "content": [
-                    {
-                        "type": "text",
-                        "text": json.dumps(
-                            {
-                                "transcription": "This is the transcribed text.",
-                                "no_transcribable_text": False,
-                                "transcription_not_possible": False,
-                            }
-                        ),
-                    }
-                ],
-            }
-        ],
-        "output_text": json.dumps(
-            {
-                "transcription": "This is the transcribed text.",
-                "no_transcribable_text": False,
-                "transcription_not_possible": False,
-            }
-        ),
-        "usage": {
-            "input_tokens": 100,
-            "output_tokens": 50,
-            "total_tokens": 150,
-        },
-    }
-
-
-@pytest.fixture
-def mock_openai_client(mock_openai_response: dict[str, Any]) -> MagicMock:
-    """Provide a mock OpenAI client."""
-    mock_client = MagicMock()
-    mock_client.responses.create.return_value = mock_openai_response
-    mock_client.chat.completions.create.return_value = MagicMock(
-        choices=[
-            MagicMock(
-                message=MagicMock(
-                    content=json.dumps(
-                        {
-                            "transcription": "Test transcription",
-                            "no_transcribable_text": False,
-                            "transcription_not_possible": False,
-                        }
-                    )
-                )
-            )
-        ]
-    )
-    return mock_client
-
-
-@pytest.fixture
-def mock_langchain_llm() -> MagicMock:
-    """Provide a mock LangChain LLM."""
-    mock_llm = MagicMock()
-    mock_response = MagicMock()
-    mock_response.content = json.dumps(
-        {
-            "transcription": "LangChain transcribed text",
-            "no_transcribable_text": False,
-            "transcription_not_possible": False,
-        }
-    )
-    mock_response.response_metadata = {
-        "token_usage": {"prompt_tokens": 100, "completion_tokens": 50}
-    }
-    mock_llm.invoke = MagicMock(return_value=mock_response)
-    mock_llm.ainvoke = AsyncMock(return_value=mock_response)
-    return mock_llm
-
-
 # =============================================================================
 # Environment Fixtures
 # =============================================================================
-
-
-@pytest.fixture
-def mock_env_no_api_keys() -> Generator[None]:
-    """Mock environment with no API keys set."""
-    with patch.dict(os.environ, {}, clear=True):
-        env_copy = os.environ.copy()
-        for key in [
-            "OPENAI_API_KEY",
-            "ANTHROPIC_API_KEY",
-            "GOOGLE_API_KEY",
-            "OPENROUTER_API_KEY",
-        ]:
-            env_copy.pop(key, None)
-        with patch.dict(os.environ, env_copy, clear=True):
-            yield
 
 
 @pytest.fixture
@@ -588,51 +432,3 @@ def mock_env_with_openai_key() -> Generator[None]:
     """Mock environment with OpenAI API key set."""
     with patch.dict(os.environ, {"OPENAI_API_KEY": "sk-test-key-12345"}):
         yield
-
-
-# =============================================================================
-# Schema Fixtures
-# =============================================================================
-
-
-@pytest.fixture
-def sample_transcription_schema() -> dict[str, Any]:
-    """Provide a sample transcription schema."""
-    return {
-        "type": "object",
-        "properties": {
-            "transcription": {
-                "type": "string",
-                "description": "The transcribed text from the image",
-            },
-            "no_transcribable_text": {
-                "type": "boolean",
-                "description": "True if no text could be found",
-            },
-            "transcription_not_possible": {
-                "type": "boolean",
-                "description": "True if transcription was not possible",
-            },
-        },
-        "required": [
-            "transcription",
-            "no_transcribable_text",
-            "transcription_not_possible",
-        ],
-        "additionalProperties": False,
-    }
-
-
-# =============================================================================
-# Async Test Helpers
-# =============================================================================
-
-
-@pytest.fixture
-def event_loop() -> Generator[Any]:
-    """Create an event loop for async tests."""
-    import asyncio
-
-    loop = asyncio.new_event_loop()
-    yield loop
-    loop.close()

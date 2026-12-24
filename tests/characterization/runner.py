@@ -7,12 +7,10 @@ tables of ``chronotranscriber.spec`` and a settings mapping in the layout of
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import copy
 import io
 import json
-import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -22,6 +20,7 @@ import pytest
 import yaml
 
 from chronotranscriber.common.options import Kind, OptionTable
+from chronotranscriber.common.testing import skip_waits
 from tests.characterization.fakes import CUSTOM_KEY_ENV, DUMMY_KEYS, FakeLLM
 
 Command = Literal["transcribe", "repair", "batch check", "batch cancel"]
@@ -33,9 +32,6 @@ CUSTOM_ENDPOINT = "fake"
 
 RESERVED_OPTIONS = frozenset({"json", "settings"})
 """Options ``run_cli`` always passes itself."""
-
-_ASYNC_SLEEP = asyncio.sleep
-HEARTBEAT_TASK = "lease-heartbeat"
 
 
 def option_table(command: Command) -> OptionTable:
@@ -306,22 +302,6 @@ def _last_json_line(stdout: str) -> dict[str, Any] | None:
     return None
 
 
-def _no_sleep(_seconds: float) -> None:
-    """Stand-in for ``time.sleep`` that returns at once."""
-
-
-async def _yield_only(delay: float, result: Any = None) -> Any:
-    """Stand-in for ``asyncio.sleep`` that only yields to the event loop.
-
-    The store's lease heartbeat keeps its real interval, so it does not spin.
-    """
-    task = asyncio.current_task()
-    if task is not None and task.get_name() == HEARTBEAT_TASK:
-        return await _ASYNC_SLEEP(delay, result)
-    await _ASYNC_SLEEP(0)
-    return result
-
-
 def _absolute(value: Any, root: Path) -> Path | None:
     if value is None:
         return None
@@ -374,8 +354,7 @@ def run_cli(
             else:
                 mp.setenv(name, value)
         mp.chdir(root)
-        mp.setattr(time, "sleep", _no_sleep)
-        mp.setattr(asyncio, "sleep", _yield_only)
+        skip_waits(mp)
         from chronotranscriber import __main__ as entry
 
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):

@@ -43,13 +43,10 @@ from pathlib import Path
 from typing import Any, Final, Literal
 
 from chronotranscriber.common.image_presets import (
+    FAMILY_PRESETS,
     DetailCheck,
     DetailRules,
     ImagePresets,
-    anthropic_preset,
-    custom_preset,
-    google_preset,
-    openai_preset,
 )
 from chronotranscriber.common.options import (
     Condition,
@@ -627,12 +624,7 @@ _DETAIL_RULES = DetailRules(
 )
 
 IMAGE_PRESETS = ImagePresets(
-    families={
-        "openai": openai_preset(),
-        "anthropic": anthropic_preset(),
-        "google": google_preset(),
-        "custom": custom_preset(),
-    },
+    families=FAMILY_PRESETS,
     detail=_DETAIL_RULES,
 )
 """The image presets of each model family: the values the wizard recommends

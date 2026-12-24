@@ -27,9 +27,8 @@ uv --directory <clone> run chronotranscriber <command> --input <absolute path> [
    (README, Providers and Response Formats) and you know whether the job runs
    synchronously or as a batch. `--batch` runs on OpenAI, Anthropic and Google;
    OpenRouter and custom endpoints have no batch API (exit 2). Audio has no batch
-   mode, and every `--method audio-api` run is billed, by audio minute or by token
-   depending on the model, so it needs the user's consent; `--method whisper` runs
-   locally without a key.
+   mode (README, Audio). Every `--method audio-api` run is billed, so it needs the
+   user's consent; `--method whisper` runs locally without a key.
 2. **Dry run.** Add `--dry-run --json` to the intended command. Done when it exits 0,
    `to_process` lists exactly the intended items with the expected `state`, `refused`,
    `blocked` and `unstored` are empty or explained, and every value you set shows

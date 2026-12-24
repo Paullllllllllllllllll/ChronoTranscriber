@@ -700,15 +700,14 @@ limit, OpenRouter and custom endpoints 128,000 tokens.
 
 Synchronous calls and batch bodies send the same OpenAI options. The service
 tier reaches OpenAI only, and `flex` only the models OpenAI lists for Flex
-processing (GPT-6 and 6.1 but not 6.2, GPT-5.6, 5.5, 5.4, 5.2, 5.1 and 5 with
-the listed mini, nano and pro variants, o3, o4-mini); other models get no tier,
-with one warning per run. An effort a model does not document becomes the next
-level it does, or its highest, with one warning per run: for example `none` and
-`minimal` become `low`
-on gpt-6-astra, gpt-6.1-sol, gpt-6.2-sol, gpt-6.2-astra and gpt-6.3-astra, and Gemini
-`minimal` becomes `low` on Gemini 3.1 Pro and 3.7/3.8 Flash. The verbosity
-reaches the GPT-5 and GPT-6 reasoning models only; the chat-latest models are
-not reasoning models. With prompt
+processing (GPT-6 and 6.1 but none from 6.2 on, GPT-5.6, 5.5, 5.4, 5.2, 5.1 and
+5 with the listed mini, nano and pro variants, o3, o4-mini); other models get no
+tier, with one warning per run. An effort a model does not document becomes the
+next level it does, or its highest, with one warning per run: for example `none`
+and `minimal` become `low` on gpt-6-astra, gpt-6.1-sol, gpt-6.2-sol,
+gpt-6.2-astra and gpt-6.3-astra, and Gemini `minimal` becomes `low` on Gemini
+3.1 Pro and 3.7/3.8 Flash. The verbosity reaches the GPT-5 and GPT-6 reasoning
+models only; the chat-latest models are not reasoning models. With prompt
 caching on, `prompt_cache_retention` goes to the models documented for extended
 retention and GPT-5.6 and later get `prompt_cache_options` with a `30m` TTL, in
 synchronous and batch requests alike; other models get neither. Unset image
@@ -829,9 +828,8 @@ whole.
 A question is a `predicate` (the probability that its instructions hold), a
 `choice` (one of `choices`, each value with an optional description), a `score`
 (the expected level of `levels`, lowest first) or `page_types` (the page types of
-the decision pre-pass under a `profile`, page units only). `per_request` (default
-
-1) groups up to that many pages into one request, at most 20 images; a document
+the decision pre-pass under a `profile`, page units only). `per_request` (default 1)
+groups up to that many pages into one request, at most 20 images; a document
 classifier sets `selection.first_pages` (at most 20). `--classifier` takes a path,
 else the stem of a file or the `name` of a classifier, looked up as `--schema`
 is: in the `--classifiers-dir` folders, then in the settings' `classifiers_dirs`,
@@ -1188,29 +1186,41 @@ context/        default transcription context
 ```
 
 The core imports nothing from `cli/` or `ui/`; it never prints, prompts or exits
-and reports through run events. `common/` holds tool-agnostic modules (option
-tables, the shared option rows, wizard framework, settings loader, the shared
-settings blocks, item and page selection, structured calls, retry, rate
-limiting, images, image presets, model capability table, provider request
-builders and options, capture, SQLite writer, store, batch backends and batch
-reconciliation, interrupt handling, the heartbeat file) vendored byte-identically
-across the sibling tools: `common/MANIFEST.json` pins each file by its SHA-256.
-Their tests in `tests/common/` are the same in every tool apart from the package
-name, pinned by a manifest of their own, and `tests/common/test_manifest.py`
-fails when a copy of either drifts. Each tool passes
-its own values to the shared presets and request options: ChronoTranscriber's
-image presets are `IMAGE_PRESETS` in `spec.py`, its request rules `RULES` in
-`llm/options.py`. The option rows every tool declares (model, images, output
-location, run control, batch check and cancel, render) come from
-`common/standard_options.py` with ChronoTranscriber's defaults and help texts,
-and `settings.py` reads the shared settings blocks through
-`common/settings_schema.py`; `tools`, `whisper`, `audio_chunking` and `audio_api`
-stay its own. `ext.py` holds the extension hooks (extra arguments and the argv
-words that let a command copied from the ui reproduce them, settings blocks,
-wizard steps, a startup hook, consent to batch submission that may give the
-reason for a refusal, the key variables plan-time checks require, the access
-line of the review screen, client options, an attempt context around every model
-call); its defaults pass everything through.
+and reports through run events. `ext.py` holds the extension hooks (extra
+arguments and the argv words that let a command copied from the ui reproduce
+them, settings blocks, wizard steps, a startup hook, consent to batch submission
+that may give the reason for a refusal, the key variables plan-time checks
+require, the access line of the review screen, client options, an attempt context
+around every model call); its defaults pass everything through.
+
+ChronoTranscriber's image presets are `IMAGE_PRESETS` in `spec.py` and its request
+rules `RULES` in `llm/options.py`. It gives the option rows of
+`common/standard_options.py` its own defaults and help texts, and `settings.py`
+reads the shared settings blocks through `common/settings_schema.py`, while
+`tools`, `whisper`, `audio_chunking` and `audio_api` stay its own.
+
+### Shared modules
+
+AutoExcerpter, ChronoMiner and ChronoTranscriber share the tool-agnostic modules in
+`common/`. Each tool holds its own copy, and the copies are byte-identical, so a tool
+installs without the other two. The modules cover:
+
+- options and input: option tables and the option rows every tool declares, the settings
+  loader and the shared settings blocks, the wizard, input discovery, item and page
+  selection;
+- model calls: the model capability table, image presets and page images, request
+  builders per provider, structured answers, retries, rate limits, HTTP timeouts and the
+  capture of requests and responses;
+- runs: the request slots of open items, the SQLite store, the batch backends of OpenAI,
+  Anthropic and Google with the reconciliation of unresolved submissions, interrupts, the
+  heartbeat file, exit codes and the JSON summary;
+- classification: classifier files, decision models and the store of their answers.
+
+`common/MANIFEST.json` pins each module by its SHA-256. The tests of the modules, in
+`tests/common/`, are the same in every tool apart from the package name and have a
+manifest of their own. `tests/common/test_manifest.py` fails when a file differs from its
+manifest. A change to either folder is therefore made in all three tools, together with
+the manifests.
 
 ## Development
 

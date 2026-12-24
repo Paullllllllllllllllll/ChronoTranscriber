@@ -43,32 +43,32 @@ of a matrix of providers, models and options with their golden JSON
 
 ## Hermetic Harness
 
-`tests/common/harness.py`, installed by `tests/conftest.py`, isolates every
-test from the machine it runs on.
-At session start it removes every environment variable whose name
-contains `API_KEY`, points `HOME`, `USERPROFILE`, `APPDATA`,
-`LOCALAPPDATA`, `HOMEDRIVE`, `HOMEPATH` and the `XDG_*` variables at a
-session temp directory.
+`tests/common/harness.py`, installed by `tests/conftest.py`, isolates every test from the
+machine it runs on. At session start it removes every environment variable that may hold
+a provider key and points the home and `XDG_*` variables at a session temp directory. Each
+test then gets its own folder under `tmp_path` for the home and temp variables, the
+default settings file (`config/settings.yaml`) and the default logs directory of a tool
+that has one, so a real settings file in the repository is never read.
 
-The autouse `_hermetic` fixture then gives each test its own copy of
-that setup under `tmp_path`:
+A test fails when it
 
-- the home variables and `tempfile.tempdir`;
-- the default settings file (`config/settings.yaml`), so a real settings
-  file in the repository is never read;
-- the default logs directory.
+- connects to a non-loopback address;
+- starts the tool or a clipboard program as a subprocess;
+- writes outside the pytest base temp directory. The `write_guard` fixture lets a test
+  consume an expected write, as the golden update does.
 
-The same fixture blocks connections to any non-loopback address,
-refuses to start a ChronoTranscriber entry point (the `chronotranscriber`
-program or package, run with `-m` or as a script) as a subprocess, and
-removes the log handlers a test installed. A write guard records
-every file a test opens for writing; a write outside the pytest base
-temp directory fails the test. The `write_guard` fixture lets a test
-consume an expected write, as the golden update does.
+The harness also removes the log handlers a test installed. Outside `tests/common/`, the
+autouse `_fast_commits` fixture lets SQLite commit without flushing to the disk and keeps
+the rollback journal in memory; transactions and locks work as in a real run.
 
-Outside `tests/common/`, the autouse `_unsynced_commits` fixture commits to
-SQLite without flushing to the disk, which only a power loss could reveal; the
-journal and the locks are the real ones.
+## Shared Tests
+
+`tests/common/` tests the modules of `common/` and holds the harness. AutoExcerpter,
+ChronoMiner and ChronoTranscriber carry the same files, which differ only in the package
+name. `tests/common/MANIFEST.json` pins each file by the SHA-256 of its text with the
+package name replaced by `{package}`, and `tests/common/test_manifest.py` checks this
+manifest and the one of `common/`. A test that needs a tool's own options, prompts or
+store tables belongs in the tool's other test folders.
 
 ## Running Tests
 
@@ -91,9 +91,7 @@ uv run python -m pytest -p no:cacheprovider --basetemp "$env:TEMP\ct-cov" `
     --cov=chronotranscriber --cov-report=term
 ```
 
-Test dependencies are part of the dev extra: `uv sync --extra dev`. No test
-calls a real provider; the harness removes every API key from the
-environment and blocks non-loopback connections.
+Test dependencies are part of the dev extra: `uv sync --extra dev`.
 
 ## Characterization Tests
 
@@ -144,6 +142,12 @@ process and compare everything a run produces with golden files.
 | `test_run_control.py` | resume, dry run, exit codes, selection, layouts, pages |
 | `test_resume_sources.py` | resume of image folder, EPUB, MOBI, audio, auto mode |
 | `test_sqlite_output.py` | the SQLite database across reruns, items and lost rows |
+| `test_run_stop.py` | a run the provider stops (exit code 3) |
+| `test_open_items.py` | `--open-items` under one request limit |
+| `test_input_identity.py` | changed inputs on resume and repair |
+| `test_identity_replacement.py` | forced replacement, documents without an identity, repair |
+| `test_schema_identity.py` | recorded schema hash and the refusal under another schema |
+| `test_classify_join.py` | page answers joined to `page_text` for every method |
 | `test_working_files.py` | `--keep-working-files` for Tesseract images and audio chunks |
 | `test_golden_mode.py` | the rendered-only golden comparison of `CT_GOLDEN_RENDERED_ONLY=1` |
 
@@ -163,8 +167,7 @@ Async tests need no marker: `asyncio_mode = "auto"` is set.
 
 Shared fixtures live in `tests/conftest.py`: `write_guard` from the
 harness, the `make_spec`, `make_settings` and `make_job` builders, the
-mock audio backend, `sample_audio_file`, `temp_dir` and
-`mock_env_with_openai_key`.
+mock audio backend, `sample_audio_file` and `temp_dir`.
 The characterization fixtures (`default_context`, `fake_llm`, `fake_audio`,
 `golden`, `case_root`, `project_context`) live in
 `tests/characterization/conftest.py`. Consult both files for the

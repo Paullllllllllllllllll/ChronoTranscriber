@@ -45,7 +45,7 @@ PAGES = 10
 HOLD_SECONDS = 1.0
 RATIO_BUSY_TIMEOUT = 0.3
 RATIO_WARN_INTERVAL = 0.6
-QUEUED_HOLD_SECONDS = 3 * RATIO_BUSY_TIMEOUT
+QUEUED_HOLD_SECONDS = 6 * RATIO_BUSY_TIMEOUT
 OTHER_NOTE = "written by another program"
 PAGE: dict[str, Any] = {
     "image_analysis": "One line of print.",

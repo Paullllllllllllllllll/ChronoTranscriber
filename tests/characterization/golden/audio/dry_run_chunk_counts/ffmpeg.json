@@ -1,6 +1,11 @@
 [
   {
     "call": "probe",
+    "file": "brief.wav",
+    "seconds": 20.0
+  },
+  {
+    "call": "probe",
     "file": "session.wav",
     "seconds": 75.0
   }

@@ -32,6 +32,7 @@ from chronotranscriber.sources import discover_items
 from chronotranscriber.sources.audio import (
     RecordingSplitError,
     chunk_settings,
+    describe_chunks,
     plan_recording,
 )
 from chronotranscriber.sources.audio.constants import (
@@ -334,6 +335,46 @@ class TestAudioSettings:
         )
         assert plan.planned is False
         assert len(plan.specs) == 1
+
+    @pytest.mark.parametrize(
+        ("minutes", "chunks"), [(5, "1 chunk"), (50, "5 chunk(s)"), (None, "1 chunk")]
+    )
+    def test_a_dry_run_counts_the_chunks_of_a_small_long_recording(
+        self,
+        sample_audio_file: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        minutes: int | None,
+        chunks: str,
+    ) -> None:
+        duration = None if minutes is None else minutes * 60.0
+        monkeypatch.setattr(audio_sources, "is_ffmpeg_available", lambda: True)
+        monkeypatch.setattr(
+            audio_sources, "probe_duration_seconds", lambda _p: duration
+        )
+        settings = chunk_settings(
+            make_spec(type="audio", method="audio-api"), make_settings()
+        )
+        assert describe_chunks(sample_audio_file, "audio-api", settings) == chunks
+
+    @pytest.mark.parametrize(
+        ("model", "warned"), [("gpt-6.3-astra", True), ("gpt-transcribe", False)]
+    )
+    def test_a_model_with_a_length_limit_warns_without_ffmpeg(
+        self,
+        sample_audio_file: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        model: str,
+        warned: bool,
+    ) -> None:
+        monkeypatch.setattr(audio_sources, "is_ffmpeg_available", lambda: False)
+        spec = make_spec(type="audio", method="audio-api", model=model)
+        plan = plan_recording(
+            sample_audio_file,
+            "audio-api",
+            chunk_settings(spec, make_settings()),
+            page_range_active=False,
+        )
+        assert ("20 minutes" in (plan.warning or "")) is warned
 
 
 @pytest.mark.unit

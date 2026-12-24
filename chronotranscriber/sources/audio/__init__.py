@@ -197,7 +197,17 @@ def plan_recording(
                 f"unavailable. {FFMPEG_INSTALL_HINT}"
             )
         logger.info("FFmpeg unavailable; sending %s as a single request.", path.name)
-        return ChunkPlan(whole_file, planned=False)
+        return ChunkPlan(
+            whole_file,
+            planned=False,
+            warning=(
+                f"FFmpeg is unavailable, so the length of '{path.name}' is "
+                f"unknown; the model refuses recordings above "
+                f"{OPENAI_PART_MAX_SECONDS // 60} minutes. {FFMPEG_INSTALL_HINT}"
+                if math.isfinite(settings.whole_file_seconds)
+                else None
+            ),
+        )
 
     duration = probe_duration_seconds(path)
     if duration is None or duration <= 0:
@@ -227,8 +237,8 @@ def plan_recording(
 def describe_chunks(path: Path, method: str, settings: ChunkSettings) -> str:
     """Return how many chunks *path* would be cut into, for a dry run.
 
-    A recording within the request limit is one request without probing;
-    an oversized one is ``unknown`` when FFmpeg cannot measure it.
+    A recording FFmpeg cannot measure is one request within the size limit
+    and ``unknown`` above it, as in :func:`plan_recording`.
     """
     if method == "whisper" and not settings.apply_to_local:
         return "1 chunk"
@@ -236,11 +246,11 @@ def describe_chunks(path: Path, method: str, settings: ChunkSettings) -> str:
         size_bytes = path.stat().st_size
     except OSError:
         return "unknown (file unreadable)"
-    if size_bytes <= settings.max_request_bytes:
-        return "1 chunk"
+    oversized = size_bytes > settings.max_request_bytes
     if not is_ffmpeg_available():
-        return "unknown (ffmpeg not available)"
+        return "unknown (ffmpeg not available)" if oversized else "1 chunk"
     duration = probe_duration_seconds(path)
     if duration is None or duration <= 0:
-        return "unknown (duration not probeable)"
-    return f"{len(_split(duration, size_bytes, settings))} chunk(s)"
+        return "unknown (duration not probeable)" if oversized else "1 chunk"
+    count = len(_split(duration, size_bytes, settings))
+    return "1 chunk" if count == 1 else f"{count} chunk(s)"

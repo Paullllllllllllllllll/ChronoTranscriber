@@ -1,5 +1,9 @@
 # Changelog
 
+- **v1.22.1** (24 December 2026) -- A dry run of `--method audio-api` reports the chunks
+  a long recording is cut into also when its file is below the size limit; until now it
+  said one chunk. Without FFmpeg, a run with `gpt-6.3-astra` warns that the length of the
+  recording is unknown and that the model refuses more than 20 minutes.
 - **v1.22.0** (24 December 2026) -- `--method audio-api` takes `gpt-6.3-astra`:
   recordings go to it as audio parts of the Responses API, at its lowest reasoning
   effort and cut to the length and decoded size OpenAI accepts; `gpt-transcribe` stays

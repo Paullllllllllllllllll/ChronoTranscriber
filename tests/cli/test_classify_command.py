@@ -146,7 +146,8 @@ def test_every_shipped_classifier_loads(name: str) -> None:
 
 
 def test_the_shipped_classifiers_are_the_listed_ones() -> None:
-    assert classify.classifier_names() == sorted(SHIPPED)
+    names = [path.stem for path in classify.CLASSIFIERS_DIR.glob("*.json")]
+    assert sorted(names) == sorted(SHIPPED)
 
 
 def test_classify_pages_records_one_answer_per_page_and_question(

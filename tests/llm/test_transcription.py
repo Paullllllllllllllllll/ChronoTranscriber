@@ -21,7 +21,6 @@ from chronotranscriber.llm.transcription import (
     ANTHROPIC_SCHEMA_DESCRIPTION,
     ANTHROPIC_SCHEMA_TITLE,
     PageTranscriber,
-    transcribe_image_with_llm,
     usage_record,
 )
 from chronotranscriber.settings import PromptCaching, RetrySettings
@@ -1014,7 +1013,7 @@ def test_an_image_file_is_sent_under_its_name(
     transcriber, script = _transcriber(monkeypatch, [StatusError(503), ANSWER], env=env)
 
     with caplog.at_level(logging.WARNING):
-        result = asyncio.run(transcribe_image_with_llm(image, transcriber))
+        result = asyncio.run(transcriber.transcribe_image(image))
 
     assert "Retrying scan_07.png" in caplog.text
     assert "data:image/png;base64," in json.dumps(_human(script.requests[-1]))

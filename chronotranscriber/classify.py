@@ -57,7 +57,6 @@ from chronotranscriber import ext
 from chronotranscriber.common.classifiers import (
     Classifier,
     load_classifier,
-    named_files,
     resolve_classifier,
 )
 from chronotranscriber.common.classify_store import (
@@ -142,7 +141,6 @@ __all__ = [
     "ClassifyItem",
     "ClassifyPlan",
     "ClassifyResult",
-    "classifier_names",
     "open_items_effect",
     "plan",
     "run",
@@ -163,20 +161,6 @@ _CLASSIFIED_TYPES: Final = ("pdf", "images")
 
 _ASK_ERRORS: Final = (httpx2.HTTPError, MalformedAnswer, OSError, ValueError)
 """Errors of one request that fail its units and leave the item's others."""
-
-
-def classifier_names(folders: Sequence[Path] = ()) -> list[str]:
-    """Return the names of the classifiers a lookup can find that load.
-
-    *folders* are the user folders, searched before ``classifiers/``.
-    """
-    names: set[str] = set()
-    for path in named_files(folders, CLASSIFIERS_DIR):
-        try:
-            names.add(load_classifier(path).name)
-        except (OSError, ValueError):
-            continue
-    return sorted(names)
 
 
 @dataclass(frozen=True)

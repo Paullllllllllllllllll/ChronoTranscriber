@@ -9,7 +9,6 @@ import pytest
 from chronotranscriber.output.paths import (
     create_safe_directory_name,
     item_paths,
-    prepare_item_paths,
     relative_key,
 )
 
@@ -89,37 +88,6 @@ def test_without_mirroring_the_hash_layout_applies(tmp_path: Path, pdf: Path) ->
     )
     assert paths.folder.parent == out
     assert paths.folder.name == create_safe_directory_name("doc")
-
-
-@pytest.mark.unit
-def test_prepare_creates_only_the_folder_of_the_output(
-    tmp_path: Path, pdf: Path
-) -> None:
-    paths = prepare_item_paths(
-        pdf, output_dir=tmp_path / "out", layout="hash", input_root=pdf
-    )
-    assert paths.output.parent.is_dir()
-    assert list(paths.output.parent.iterdir()) == []
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize("layout", ["hash", "mirror"])
-def test_prepare_writes_no_file_in_any_layout(
-    tmp_path: Path, pdf: Path, layout: str
-) -> None:
-    out = tmp_path / "out"
-    prepare_item_paths(pdf, output_dir=out, layout=layout, input_root=pdf.parent)
-    assert [path for path in out.rglob("*") if path.is_file()] == []
-
-
-@pytest.mark.unit
-def test_beside_the_input_prepare_creates_no_working_folder(pdf: Path) -> None:
-    before = sorted(pdf.parent.iterdir())
-    paths = prepare_item_paths(
-        pdf, output_dir=None, layout="hash", input_root=pdf.parent
-    )
-    assert sorted(pdf.parent.iterdir()) == before
-    assert not paths.folder.exists()
 
 
 @pytest.mark.unit

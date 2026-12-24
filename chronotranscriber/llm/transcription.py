@@ -82,7 +82,6 @@ __all__ = [
     "anthropic_schema",
     "answer_object",
     "error_response",
-    "transcribe_image_with_llm",
     "usage_record",
     "wrapped_schema",
 ]
@@ -460,10 +459,3 @@ class PageTranscriber:
     async def close(self) -> None:
         """Close the clients of the caller. Never raises."""
         await self.caller.aclose()
-
-
-async def transcribe_image_with_llm(
-    image_path: Path, transcriber: PageTranscriber
-) -> dict[str, Any]:
-    """Transcribe one image file with *transcriber*."""
-    return await transcriber.transcribe_image(image_path)

@@ -15,7 +15,6 @@ from chronotranscriber.sources.audio.stream import (
     audio_chunk_name,
     chunk_names,
     is_whole_file_plan,
-    parse_audio_chunk_index,
     stream_audio_chunks,
 )
 
@@ -97,32 +96,6 @@ class TestAudioChunkName:
         self, source: str, index: int, suffix: str, expected: str
     ) -> None:
         assert audio_chunk_name(Path(source), index, suffix) == expected
-
-
-@pytest.mark.unit
-class TestParseAudioChunkIndex:
-    @pytest.mark.parametrize("index", [0, 1, 42, 9998, 9999, 12345])
-    def test_round_trip(self, index: int) -> None:
-        name = audio_chunk_name(Path("recording.m4a"), index, ".mp3")
-        assert parse_audio_chunk_index(name) == index
-
-    @pytest.mark.parametrize("name", ["  rec_chunk_0003.mp3 \n", "rec_chunk_0003.MP3"])
-    def test_whitespace_and_an_uppercase_suffix_are_tolerated(self, name: str) -> None:
-        assert parse_audio_chunk_index(name) == 2
-
-    @pytest.mark.parametrize(
-        "name",
-        [
-            "",
-            "page_0001.png",
-            "rec_chunk_12.mp3",
-            "rec_chunk_0001",
-            "rec_chunk_abcd.mp3",
-            "rec.mp3",
-        ],
-    )
-    def test_non_chunk_names_return_none(self, name: str) -> None:
-        assert parse_audio_chunk_index(name) is None
 
 
 @pytest.mark.unit

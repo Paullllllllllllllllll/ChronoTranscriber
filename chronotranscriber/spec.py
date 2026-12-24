@@ -169,7 +169,6 @@ __all__ = [
     "parse",
     "parse_batch_cancel",
     "parse_batch_check",
-    "parse_classify",
     "parse_drop",
     "parse_render",
     "parse_repair",
@@ -1846,14 +1845,6 @@ def resolve_classify(
         json=values["json"],
     )
     return Resolution(spec, sources)
-
-
-def parse_classify(
-    unit: str, argv: Sequence[str], defaults: Mapping[str, Any] | None = None
-) -> ClassifySpec:
-    """Parse classify arguments; argparse exits with status 2 on errors."""
-    table = CLASSIFY_OPTIONS[unit]
-    return resolve_classify(unit, _parse_table(table, argv), defaults).spec
 
 
 def parse(argv: Sequence[str], defaults: Mapping[str, Any] | None = None) -> RunSpec:

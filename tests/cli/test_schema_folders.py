@@ -15,7 +15,6 @@ from typing import Any
 import pytest
 
 from chronotranscriber import __main__ as entry
-from chronotranscriber import classify
 from chronotranscriber.common.classifiers import AmbiguousNameError
 from chronotranscriber.llm.prompts import (
     SCHEMAS_DIR,
@@ -156,14 +155,6 @@ def test_flag_folders_come_before_the_settings_folders(tmp_path: Path) -> None:
     assert joined.schemas_dirs == (tmp_path / "flag", tmp_path / "listed")
     assert joined.classifiers_dirs == (tmp_path / "rules", tmp_path / "sorted")
     assert settings.with_folders() is settings
-
-
-def test_classifier_names_take_the_user_folders(tmp_path: Path) -> None:
-    folder = tmp_path / "rules"
-    _classifier(folder, "front.json", "front_pages")
-
-    assert "front_pages" in classify.classifier_names([folder])
-    assert "front_pages" not in classify.classifier_names()
 
 
 # ============================================================================

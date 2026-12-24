@@ -6,13 +6,9 @@ response parsing in :mod:`chronotranscriber.llm.response_parsing`.
 """
 
 from chronotranscriber.llm.prompts import list_schema_options
-from chronotranscriber.llm.transcription import (
-    PageTranscriber,
-    transcribe_image_with_llm,
-)
+from chronotranscriber.llm.transcription import PageTranscriber
 
 __all__ = [
     "PageTranscriber",
     "list_schema_options",
-    "transcribe_image_with_llm",
 ]

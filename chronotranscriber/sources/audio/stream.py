@@ -17,7 +17,6 @@ import asyncio
 import base64
 import hashlib
 import logging
-import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,8 +27,6 @@ from chronotranscriber.sources.audio.constants import SUPPORTED_AUDIO_FORMATS
 from chronotranscriber.sources.audio.ffmpeg import cut_segment
 
 logger = logging.getLogger(__name__)
-
-_AUDIO_CHUNK_NAME_RE = re.compile(r"_chunk_(\d{4,})\.[^.]+$", re.IGNORECASE)
 
 _DEFAULT_AUDIO_MIME = "application/octet-stream"
 
@@ -86,18 +83,9 @@ class AudioChunkPayload:
 def audio_chunk_name(source: Path, index: int, suffix: str) -> str:
     """Virtual chunk name for a 0-based chunk index.
 
-    ``suffix`` includes the leading dot and is lowercased, so the name matches
-    :func:`parse_audio_chunk_index` regardless of how the source was cased.
+    ``suffix`` includes the leading dot and is lowercased.
     """
     return f"{source.stem}_chunk_{index + 1:04d}{suffix.lower()}"
-
-
-def parse_audio_chunk_index(image_name: str) -> int | None:
-    """Parse the 0-based chunk index out of a chunk name, else None."""
-    match = _AUDIO_CHUNK_NAME_RE.search(image_name.strip())
-    if match:
-        return int(match.group(1)) - 1
-    return None
 
 
 def chunk_names(source: Path, specs: list[ChunkSpec], chunk_format: str) -> list[str]:
@@ -277,6 +265,5 @@ __all__ = [
     "audio_chunk_name",
     "chunk_names",
     "is_whole_file_plan",
-    "parse_audio_chunk_index",
     "stream_audio_chunks",
 ]

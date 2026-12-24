@@ -190,31 +190,6 @@ def item_paths(
     return ItemPaths(folder=folder, output=output)
 
 
-def prepare_item_paths(
-    item: Path,
-    *,
-    output_dir: Path | None,
-    layout: str,
-    input_root: Path | None,
-    output_format: str = "txt",
-    mirror: bool = True,
-) -> ItemPaths:
-    """Return :func:`item_paths` after creating the folder of the output.
-
-    No working folder and no file is created.
-    """
-    paths = item_paths(
-        item,
-        output_dir=output_dir,
-        layout=layout,
-        input_root=input_root,
-        output_format=output_format,
-        mirror=mirror,
-    )
-    paths.output.parent.mkdir(parents=True, exist_ok=True)
-    return paths
-
-
 __all__ = [
     "WINDOWS_MAX_PATH",
     "MAX_SAFE_NAME_LENGTH",
@@ -228,6 +203,5 @@ __all__ = [
     "mirror_output_path",
     "natural_sort_key",
     "page_order_key",
-    "prepare_item_paths",
     "relative_key",
 ]

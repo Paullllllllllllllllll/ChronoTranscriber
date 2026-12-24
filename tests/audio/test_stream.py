@@ -59,9 +59,19 @@ def _forbid_cut(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("chronotranscriber.sources.audio.stream.cut_segment", _boom)
 
 
-async def _collect(source: Any) -> list[AudioChunkPayload]:
-    """Drain an async payload iterator into a list."""
-    return [payload async for payload in source]
+async def _collect(
+    source: Path, specs: list[ChunkSpec], work_dir: Path | None, **changes: Any
+) -> list[AudioChunkPayload]:
+    """Stream the chunks of *source* as mono MP3 at 16 kHz, with *changes*."""
+    options: dict[str, Any] = {
+        "chunk_format": "mp3",
+        "mono": True,
+        "sample_rate": 16000,
+    }
+    stream = stream_audio_chunks(
+        source, specs=specs, work_dir=work_dir, **{**options, **changes}
+    )
+    return [payload async for payload in stream]
 
 
 @pytest.mark.unit
@@ -144,15 +154,7 @@ class TestChunkNames:
         _forbid_cut(monkeypatch)
         specs = [ChunkSpec(index=0, start_seconds=0.0, duration_seconds=60.0)]
         with pytest.raises(ValueError, match="work_dir"):
-            await _collect(
-                stream_audio_chunks(
-                    sample_audio_file,
-                    specs=specs,
-                    chunk_format="mp3",
-                    mono=True,
-                    sample_rate=16000,
-                )
-            )
+            await _collect(sample_audio_file, specs, None)
 
 
 @pytest.mark.unit
@@ -173,131 +175,46 @@ class TestAudioChunkPayload:
             sha256=hashlib.sha256(b"audio-bytes").hexdigest(),
         )
 
-    async def test_read_bytes(self, payload: AudioChunkPayload) -> None:
+    async def test_the_chunk_is_read_raw_and_as_base64(
+        self, payload: AudioChunkPayload
+    ) -> None:
         assert await payload.read_bytes() == b"audio-bytes"
-
-    async def test_read_base64(self, payload: AudioChunkPayload) -> None:
         expected = base64.b64encode(b"audio-bytes").decode("utf-8")
         assert await payload.read_base64() == expected
 
-    def test_provenance_keys(self, payload: AudioChunkPayload) -> None:
-        provenance = payload.provenance()
-        assert set(provenance) == {
-            "sha256",
-            "byte_size",
-            "source_file",
-            "chunk_index",
-            "start_seconds",
-            "duration_seconds",
-            "is_whole_file",
+    def test_provenance(self, payload: AudioChunkPayload) -> None:
+        assert payload.provenance() == {
+            "sha256": hashlib.sha256(b"audio-bytes").hexdigest(),
+            "byte_size": len(b"audio-bytes"),
+            "source_file": payload.source_file,
+            "chunk_index": 1,
+            "start_seconds": 600.0,
+            "duration_seconds": 600.0,
+            "is_whole_file": False,
         }
-
-    def test_provenance_values(self, payload: AudioChunkPayload) -> None:
-        provenance = payload.provenance()
-        assert provenance["chunk_index"] == 1
-        assert provenance["start_seconds"] == 600.0
-        assert provenance["duration_seconds"] == 600.0
-        assert provenance["byte_size"] == len(b"audio-bytes")
-        assert provenance["sha256"] == hashlib.sha256(b"audio-bytes").hexdigest()
-        assert provenance["is_whole_file"] is False
 
 
 @pytest.mark.unit
-class TestStreamWholeFile:
-    @pytest.fixture
-    def whole_file_specs(self) -> list[ChunkSpec]:
-        return [ChunkSpec(index=0, start_seconds=0.0, duration_seconds=None)]
+async def test_a_whole_file_plan_sends_the_source_untouched(
+    sample_audio_file: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _forbid_cut(monkeypatch)
+    specs = [ChunkSpec(index=0, start_seconds=0.0, duration_seconds=None)]
+    work_dir = tmp_path / "work"
 
-    async def test_yields_one_payload_pointing_at_the_source(
-        self,
-        sample_audio_file: Path,
-        tmp_path: Path,
-        whole_file_specs: list[ChunkSpec],
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        _forbid_cut(monkeypatch)
-        payloads = await _collect(
-            stream_audio_chunks(
-                sample_audio_file,
-                specs=whole_file_specs,
-                work_dir=tmp_path / "work",
-                chunk_format="mp3",
-                mono=True,
-                sample_rate=16000,
-            )
-        )
-        assert len(payloads) == 1
-        payload = payloads[0]
-        assert payload.path == sample_audio_file
-        assert payload.is_whole_file is True
-        assert payload.index == 0
-        assert payload.image_name == "sample_recording_chunk_0001.wav"
-        assert payload.mime_type == "audio/wav"
-        assert payload.source_file == str(sample_audio_file)
+    (payload,) = await _collect(sample_audio_file, specs, work_dir)
 
-    async def test_whole_file_payload_carries_the_real_size_and_digest(
-        self,
-        sample_audio_file: Path,
-        tmp_path: Path,
-        whole_file_specs: list[ChunkSpec],
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        _forbid_cut(monkeypatch)
-        raw = sample_audio_file.read_bytes()
-        (payload,) = await _collect(
-            stream_audio_chunks(
-                sample_audio_file,
-                specs=whole_file_specs,
-                work_dir=tmp_path / "work",
-                chunk_format="mp3",
-                mono=True,
-                sample_rate=16000,
-            )
-        )
-        assert payload.byte_size == len(raw)
-        assert payload.sha256 == hashlib.sha256(raw).hexdigest()
-
-    async def test_whole_file_plan_creates_no_work_directory(
-        self,
-        sample_audio_file: Path,
-        tmp_path: Path,
-        whole_file_specs: list[ChunkSpec],
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        _forbid_cut(monkeypatch)
-        work_dir = tmp_path / "work"
-        await _collect(
-            stream_audio_chunks(
-                sample_audio_file,
-                specs=whole_file_specs,
-                work_dir=work_dir,
-                chunk_format="mp3",
-                mono=True,
-                sample_rate=16000,
-            )
-        )
-        assert not work_dir.exists()
-
-    async def test_skipping_chunk_zero_yields_nothing(
-        self,
-        sample_audio_file: Path,
-        tmp_path: Path,
-        whole_file_specs: list[ChunkSpec],
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        _forbid_cut(monkeypatch)
-        payloads = await _collect(
-            stream_audio_chunks(
-                sample_audio_file,
-                specs=whole_file_specs,
-                work_dir=tmp_path / "work",
-                chunk_format="mp3",
-                mono=True,
-                sample_rate=16000,
-                skip_indices={0},
-            )
-        )
-        assert payloads == []
+    raw = sample_audio_file.read_bytes()
+    assert payload.path == sample_audio_file
+    assert payload.is_whole_file is True
+    assert payload.index == 0
+    assert payload.image_name == "sample_recording_chunk_0001.wav"
+    assert payload.mime_type == "audio/wav"
+    assert payload.source_file == str(sample_audio_file)
+    assert payload.byte_size == len(raw)
+    assert payload.sha256 == hashlib.sha256(raw).hexdigest()
+    assert await _collect(sample_audio_file, specs, work_dir, skip_indices={0}) == []
+    assert not work_dir.exists()
 
 
 @pytest.mark.unit
@@ -319,23 +236,27 @@ class TestStreamMultiChunk:
     ) -> None:
         calls: list[dict[str, Any]] = []
         _fake_cut(monkeypatch, calls)
-        payloads = await _collect(
-            stream_audio_chunks(
-                sample_audio_file,
-                specs=specs,
-                work_dir=tmp_path / "work",
-                chunk_format="mp3",
-                mono=True,
-                sample_rate=16000,
-            )
-        )
+        work_dir = tmp_path / "work" / "audio_chunks"
+
+        payloads = await _collect(sample_audio_file, specs, work_dir)
+
         assert len(calls) == 3
         assert [p.index for p in payloads] == [0, 1, 2]
-        assert [p.image_name for p in payloads] == [
+        assert [p.path.relative_to(work_dir).as_posix() for p in payloads] == [
             "sample_recording_chunk_0001.mp3",
             "sample_recording_chunk_0002.mp3",
             "sample_recording_chunk_0003.mp3",
         ]
+        assert [p.image_name for p in payloads] == [p.path.name for p in payloads]
+        first = payloads[0]
+        raw = first.path.read_bytes()
+        assert first.is_whole_file is False
+        assert first.byte_size == len(raw)
+        assert first.sha256 == hashlib.sha256(raw).hexdigest()
+        assert first.mime_type == "audio/mp3"
+        assert [p.start_seconds for p in payloads] == [0.0, 600.0, 1200.0]
+        # An open-ended chunk reports no length.
+        assert [p.duration_seconds for p in payloads] == [600.0, 600.0, 0.0]
 
     async def test_cut_arguments_mirror_the_specs(
         self,
@@ -346,68 +267,11 @@ class TestStreamMultiChunk:
     ) -> None:
         calls: list[dict[str, Any]] = []
         _fake_cut(monkeypatch, calls)
-        await _collect(
-            stream_audio_chunks(
-                sample_audio_file,
-                specs=specs,
-                work_dir=tmp_path / "work",
-                chunk_format="wav16",
-                mono=False,
-                sample_rate=22050,
-            )
-        )
+        encoding = {"chunk_format": "wav16", "mono": False, "sample_rate": 22050}
+        await _collect(sample_audio_file, specs, tmp_path / "work", **encoding)
         assert [c["start"] for c in calls] == [0.0, 600.0, 1200.0]
         assert [c["duration"] for c in calls] == [600.0, 600.0, None]
-        assert {c["chunk_format"] for c in calls} == {"wav16"}
-        assert {c["mono"] for c in calls} == {False}
-        assert {c["sample_rate"] for c in calls} == {22050}
-
-    async def test_payload_metadata_is_derived_from_the_cut_file(
-        self,
-        sample_audio_file: Path,
-        tmp_path: Path,
-        specs: list[ChunkSpec],
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        _fake_cut(monkeypatch, [])
-        payloads = await _collect(
-            stream_audio_chunks(
-                sample_audio_file,
-                specs=specs,
-                work_dir=tmp_path / "work",
-                chunk_format="mp3",
-                mono=True,
-                sample_rate=16000,
-            )
-        )
-        first = payloads[0]
-        raw = first.path.read_bytes()
-        assert first.is_whole_file is False
-        assert first.byte_size == len(raw)
-        assert first.sha256 == hashlib.sha256(raw).hexdigest()
-        assert first.mime_type == "audio/mp3"
-        assert first.start_seconds == 0.0
-        assert first.duration_seconds == 600.0
-
-    async def test_last_spec_reports_zero_duration_when_open_ended(
-        self,
-        sample_audio_file: Path,
-        tmp_path: Path,
-        specs: list[ChunkSpec],
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        _fake_cut(monkeypatch, [])
-        payloads = await _collect(
-            stream_audio_chunks(
-                sample_audio_file,
-                specs=specs,
-                work_dir=tmp_path / "work",
-                chunk_format="mp3",
-                mono=True,
-                sample_rate=16000,
-            )
-        )
-        assert payloads[-1].duration_seconds == 0.0
+        assert all(call.items() >= encoding.items() for call in calls)
 
     async def test_skipped_indices_are_neither_cut_nor_yielded(
         self,
@@ -419,64 +283,37 @@ class TestStreamMultiChunk:
         calls: list[dict[str, Any]] = []
         _fake_cut(monkeypatch, calls)
         payloads = await _collect(
-            stream_audio_chunks(
-                sample_audio_file,
-                specs=specs,
-                work_dir=tmp_path / "work",
-                chunk_format="mp3",
-                mono=True,
-                sample_rate=16000,
-                skip_indices={1},
-            )
+            sample_audio_file, specs, tmp_path / "work", skip_indices={1}
         )
         assert [p.index for p in payloads] == [0, 2]
         assert [c["start"] for c in calls] == [0.0, 1200.0]
 
-    @pytest.mark.parametrize("chunk_format", ["wav16", "copy"])
-    async def test_wav_chunks_get_a_wav_suffix_and_mime(
+    @pytest.mark.parametrize(
+        ("source", "chunk_format", "suffix", "mime"),
+        [
+            ("rec.m4a", "wav16", ".wav", "audio/wav"),
+            ("rec.wav", "copy", ".wav", "audio/wav"),
+            ("rec.xyz", "copy", ".xyz", "application/octet-stream"),
+        ],
+    )
+    async def test_suffix_and_mime_type_follow_the_chunk_format(
         self,
-        sample_audio_file: Path,
         tmp_path: Path,
         specs: list[ChunkSpec],
         monkeypatch: pytest.MonkeyPatch,
+        source: str,
         chunk_format: str,
+        suffix: str,
+        mime: str,
     ) -> None:
-        # wav16 converts to .wav; copy keeps the .wav suffix of the source.
+        path = tmp_path / source
+        path.write_bytes(b"raw")
         _fake_cut(monkeypatch, [])
         payloads = await _collect(
-            stream_audio_chunks(
-                sample_audio_file,
-                specs=specs,
-                work_dir=tmp_path / "work",
-                chunk_format=chunk_format,
-                mono=True,
-                sample_rate=16000,
-            )
+            path, specs, tmp_path / "work", chunk_format=chunk_format
         )
-        assert payloads[0].image_name.endswith(".wav")
-        assert payloads[0].mime_type == "audio/wav"
-
-    async def test_work_directory_is_created_and_holds_the_chunks(
-        self,
-        sample_audio_file: Path,
-        tmp_path: Path,
-        specs: list[ChunkSpec],
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        _fake_cut(monkeypatch, [])
-        work_dir = tmp_path / "work" / "audio_chunks"
-        payloads = await _collect(
-            stream_audio_chunks(
-                sample_audio_file,
-                specs=specs,
-                work_dir=work_dir,
-                chunk_format="mp3",
-                mono=True,
-                sample_rate=16000,
-            )
-        )
-        assert work_dir.is_dir()
-        assert all(p.path.parent == work_dir for p in payloads)
+        assert payloads[0].image_name == f"rec_chunk_0001{suffix}"
+        assert payloads[0].mime_type == mime
 
     async def test_a_failing_cut_yields_the_other_chunks_then_raises(
         self,
@@ -504,24 +341,3 @@ class TestStreamMultiChunk:
             ):
                 payloads.append(payload)
         assert [p.index for p in payloads] == [0, 2]
-
-    async def test_unknown_suffix_falls_back_to_a_generic_mime(
-        self,
-        tmp_path: Path,
-        specs: list[ChunkSpec],
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        source = tmp_path / "rec.xyz"
-        source.write_bytes(b"raw")
-        _fake_cut(monkeypatch, [])
-        payloads = await _collect(
-            stream_audio_chunks(
-                source,
-                specs=specs,
-                work_dir=tmp_path / "work",
-                chunk_format="copy",
-                mono=True,
-                sample_rate=16000,
-            )
-        )
-        assert payloads[0].mime_type == "application/octet-stream"

@@ -12,11 +12,11 @@ from __future__ import annotations
 
 import json
 import time
+from typing import Any
 
 import pytest
 
 from chronotranscriber.llm.response_parsing import (
-    _check_transcription_flags,
     _salvage_last_json_object,
     _strip_code_fences,
     _try_parse_json,
@@ -26,257 +26,106 @@ from chronotranscriber.llm.response_parsing import (
     normalize_llm_text,
 )
 
-
-class TestDetectTranscriptionCause:
-    """Tests for detect_transcription_cause function."""
-
-    @pytest.mark.unit
-    def test_detects_api_error(self) -> None:
-        """Test detection of API error placeholders."""
-        assert detect_transcription_cause("[transcription error]") == "api_error"
-        assert (
-            detect_transcription_cause("[transcription error: page.png]") == "api_error"
-        )
-        assert (
-            detect_transcription_cause("page.png: [transcription error]") == "api_error"
-        )
-
-    @pytest.mark.unit
-    def test_detects_no_text(self) -> None:
-        """Test detection of no-text placeholders."""
-        assert detect_transcription_cause("[No transcribable text]") == "no_text"
-        assert detect_transcription_cause("[no transcribable text]") == "no_text"
-
-    @pytest.mark.unit
-    def test_detects_not_possible(self) -> None:
-        """Test detection of not-possible placeholders."""
-        assert (
-            detect_transcription_cause("[Transcription not possible]") == "not_possible"
-        )
-        assert (
-            detect_transcription_cause("[transcription not possible]") == "not_possible"
-        )
-
-    @pytest.mark.unit
-    def test_normal_text_is_ok(self) -> None:
-        """Test that normal text returns 'ok'."""
-        assert detect_transcription_cause("This is normal transcription text.") == "ok"
-        assert detect_transcription_cause("Hello World") == "ok"
-
-    @pytest.mark.unit
-    def test_empty_text(self) -> None:
-        """Test handling of empty text."""
-        assert detect_transcription_cause("") == "ok"
-        assert detect_transcription_cause(None) == "ok"
-
-    @pytest.mark.unit
-    def test_case_insensitive(self) -> None:
-        """Test case insensitivity of detection."""
-        assert detect_transcription_cause("[TRANSCRIPTION ERROR]") == "api_error"
-        assert detect_transcription_cause("[NO TRANSCRIBABLE TEXT]") == "no_text"
+ERROR = "[transcription error]"
+NO_TEXT = "[No transcribable text]"
+NOT_POSSIBLE = "[Transcription not possible]"
 
 
-class TestFormatPageLine:
-    """Tests for format_page_line function."""
-
-    @pytest.mark.unit
-    def test_with_page_number_fallback(self) -> None:
-        """A placeholder without image name is headed by the page number."""
-        result = format_page_line(
-            "[transcription error]", page_number=5, image_name=None
-        )
-        assert "Page 5:" in result
-        assert "[transcription error]" in result
-
-    @pytest.mark.unit
-    def test_unknown_image_fallback(self) -> None:
-        """Test formatting when no identifier available."""
-        result = format_page_line(
-            "[No transcribable text]", page_number=None, image_name=None
-        )
-        assert "[unknown image]:" in result
-
-    @pytest.mark.unit
-    def test_error_placeholder_inline(self) -> None:
-        """Test that error placeholders are kept inline with header."""
-        result = format_page_line(
-            "[transcription error: test.png]", page_number=1, image_name="test.png"
-        )
-        assert "test.png:" in result
-        assert "[transcription error" in result
-
-    @pytest.mark.unit
-    def test_normal_text_no_header(self) -> None:
-        """Test that normal text doesn't get header prepended."""
-        result = format_page_line(
-            "Normal transcription text.", page_number=1, image_name="page.png"
-        )
-        # For normal text, should return just the text
-        assert result == "Normal transcription text."
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("text", "cause"),
+    [
+        (ERROR, "api_error"),
+        ("[transcription error: page.png]", "api_error"),
+        ("page.png: [TRANSCRIPTION ERROR]", "api_error"),
+        (NO_TEXT, "no_text"),
+        ("[no transcribable text]", "no_text"),
+        (NOT_POSSIBLE, "not_possible"),
+        ("[transcription not possible]", "not_possible"),
+        ("This is normal transcription text.", "ok"),
+        ("", "ok"),
+        (None, "ok"),
+    ],
+)
+def test_the_cause_of_a_page_text(text: str, cause: str) -> None:
+    assert detect_transcription_cause(text) == cause
 
 
-class TestExtractTranscribedText:
-    """Tests for extract_transcribed_text function."""
-
-    @pytest.mark.unit
-    def test_schema_object_with_transcription(self) -> None:
-        """Test extraction from schema object with transcription."""
-        data = {
-            "transcription": "This is the text.",
-            "no_transcribable_text": False,
-            "transcription_not_possible": False,
-        }
-        result = extract_transcribed_text(data)
-        assert result == "This is the text."
-
-    @pytest.mark.unit
-    def test_schema_object_null_transcription_returns_empty(self) -> None:
-        """A null transcription yields "" rather than the string "None"."""
-        data = {
-            "transcription": None,
-            "no_transcribable_text": False,
-            "transcription_not_possible": False,
-        }
-        assert extract_transcribed_text(data) == ""
-
-    @pytest.mark.unit
-    def test_responses_output_text_null_transcription_returns_empty(self) -> None:
-        """A Responses output_text JSON with a null transcription yields ""."""
-        data = {
-            "output_text": json.dumps(
-                {
-                    "transcription": None,
-                    "no_transcribable_text": False,
-                    "transcription_not_possible": False,
-                }
-            )
-        }
-        assert extract_transcribed_text(data) == ""
-
-    @pytest.mark.unit
-    def test_schema_object_no_transcribable_text(self) -> None:
-        """Test extraction when no_transcribable_text is True."""
-        data = {
-            "transcription": "",
-            "no_transcribable_text": True,
-            "transcription_not_possible": False,
-        }
-        result = extract_transcribed_text(data)
-        assert result == "[No transcribable text]"
-
-    @pytest.mark.unit
-    def test_schema_object_not_possible(self) -> None:
-        """Test extraction when transcription_not_possible is True."""
-        data = {
-            "transcription": "",
-            "no_transcribable_text": False,
-            "transcription_not_possible": True,
-        }
-        result = extract_transcribed_text(data)
-        assert result == "[Transcription not possible]"
-
-    @pytest.mark.unit
-    def test_responses_api_output_text(self) -> None:
-        """Test extraction from Responses API with output_text."""
-        data = {
-            "output_text": json.dumps(
-                {
-                    "transcription": "API text",
-                    "no_transcribable_text": False,
-                    "transcription_not_possible": False,
-                }
-            )
-        }
-        result = extract_transcribed_text(data)
-        assert result == "API text"
-
-    @pytest.mark.unit
-    def test_responses_api_output_list(self) -> None:
-        """Test extraction from Responses API with output list."""
-        data = {
-            "output": [
-                {
-                    "type": "message",
-                    "content": [
-                        {
-                            "type": "text",
-                            "text": json.dumps(
-                                {
-                                    "transcription": "List text",
-                                    "no_transcribable_text": False,
-                                    "transcription_not_possible": False,
-                                }
-                            ),
-                        }
-                    ],
-                }
-            ]
-        }
-        result = extract_transcribed_text(data)
-        assert result == "List text"
-
-    @pytest.mark.unit
-    @pytest.mark.parametrize("stored", [False, True])
-    def test_answer_with_the_retired_image_analysis_field(self, stored: bool) -> None:
-        """Answers stored under earlier schemas still carry image_analysis."""
-        answer = {
-            "image_analysis": "Single column; page number in the footer.",
-            "transcription": "Old text",
-            "no_transcribable_text": False,
-            "transcription_not_possible": False,
-        }
-        data = {"output_text": json.dumps(answer)} if stored else answer
-        assert extract_transcribed_text(data) == "Old text"
-
-    @pytest.mark.unit
-    def test_chat_completions_payload_is_unrecognized(self) -> None:
-        """No current path produces Chat Completions payloads; they are errors."""
-        data = {
-            "choices": [{"message": {"content": json.dumps({"transcription": "x"})}}]
-        }
-        assert extract_transcribed_text(data) == "[transcription error]"
-
-    @pytest.mark.unit
-    def test_unrecognized_format(self) -> None:
-        """Test handling of unrecognized response format."""
-        data = {"unknown_field": "value"}
-        result = extract_transcribed_text(data)
-        assert "[transcription error]" in result
-
-    @pytest.mark.unit
-    def test_extract_error_response_returns_placeholder(self) -> None:
-        """Error-response dict with empty output_text returns the error placeholder."""
-        data = {"output_text": "", "error": "Connection error."}
-        result = extract_transcribed_text(data, "page_001.jpg")
-        assert result == "[transcription error]"
-
-    @pytest.mark.unit
-    def test_extract_error_response_logs_warning(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        """Error-response dict logs a WARNING that names the actual error."""
-        import logging
-
-        data = {"output_text": "", "error": "Connection error."}
-        with caplog.at_level(
-            logging.WARNING, logger="chronotranscriber.llm.response_parsing"
-        ):
-            extract_transcribed_text(data, "page_001.jpg")
-        assert "Connection error." in caplog.text
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("text", "number", "image", "line"),
+    [
+        (ERROR, 5, None, f"Page 5: {ERROR}"),
+        (NO_TEXT, None, None, f"[unknown image]: {NO_TEXT}"),
+        (
+            "[transcription error: test.png]",
+            1,
+            "test.png",
+            "test.png: [transcription error: test.png]",
+        ),
+        ("Normal text.", 1, "page.png", "Normal text."),
+    ],
+)
+def test_only_a_placeholder_line_names_its_page(
+    text: str, number: int | None, image: str | None, line: str
+) -> None:
+    assert format_page_line(text, page_number=number, image_name=image) == line
 
 
-class TestCheckTranscriptionFlags:
-    """Tests for _check_transcription_flags helper."""
+def _page(text: str | None, **flags: bool) -> dict[str, Any]:
+    """Return a schema answer with *text* and the raised *flags*."""
+    return {
+        "transcription": text,
+        "no_transcribable_text": False,
+        "transcription_not_possible": False,
+        **flags,
+    }
 
-    @pytest.mark.unit
-    def test_no_transcribable_text_takes_precedence(self) -> None:
-        result = _check_transcription_flags(
-            {
-                "no_transcribable_text": True,
-                "transcription_not_possible": True,
-            }
-        )
-        assert result == "[No transcribable text]"
+
+def _output_list(answer: dict[str, Any]) -> dict[str, Any]:
+    content = [{"type": "text", "text": json.dumps(answer)}]
+    return {"output": [{"type": "message", "content": content}]}
+
+
+OLD_ANSWER = {"image_analysis": "Single column.", **_page("Old text")}
+"""An answer stored under an earlier schema, which had one more field."""
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("response", "text"),
+    [
+        (_page("The text."), "The text."),
+        # A null transcription yields "" rather than the string "None".
+        (_page(None), ""),
+        ({"output_text": json.dumps(_page(None))}, ""),
+        (_page("", no_transcribable_text=True), NO_TEXT),
+        (_page("", transcription_not_possible=True), NOT_POSSIBLE),
+        (
+            _page("", no_transcribable_text=True, transcription_not_possible=True),
+            NO_TEXT,
+        ),
+        ({"output_text": json.dumps(_page("API text"))}, "API text"),
+        (_output_list(_page("List text")), "List text"),
+        (OLD_ANSWER, "Old text"),
+        ({"output_text": json.dumps(OLD_ANSWER)}, "Old text"),
+        ({"choices": [{"message": {"content": '{"transcription": "x"}'}}]}, ERROR),
+        ({"unknown_field": "value"}, ERROR),
+        ({"transcription": ["Line one", "Line two"]}, "['Line one', 'Line two']"),
+    ],
+)
+def test_the_text_of_a_response(response: dict[str, Any], text: str) -> None:
+    assert extract_transcribed_text(response) == text
+
+
+@pytest.mark.unit
+def test_an_error_response_is_logged_and_becomes_the_placeholder(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    data = {"output_text": "", "error": "Connection error."}
+    with caplog.at_level("WARNING", logger="chronotranscriber.llm.response_parsing"):
+        assert extract_transcribed_text(data, "page_001.jpg") == ERROR
+    assert "Connection error." in caplog.text
 
 
 class TestSalvageLastJsonObject:
@@ -408,166 +257,58 @@ class TestStripCodeFences:
         assert result != 'done"}'
 
 
-class TestNormalizeLlmText:
-    """Tests for normalize_llm_text helper."""
+PLAIN = "The text on this page reads: Lorem ipsum"
+FENCED_PROSE = "Chapter I opens here.\n```\ncol1 col2\n```\nProse continues."
+HELLO = '{"transcription": "hello"}'
 
-    @pytest.mark.unit
-    def test_clean_json_unchanged(self) -> None:
-        text = '{"transcription": "hello"}'
-        assert normalize_llm_text(text) == text
 
-    @pytest.mark.unit
-    def test_code_fenced_json(self) -> None:
-        text = '```json\n{"transcription": "hello"}\n```'
-        result = normalize_llm_text(text)
-        assert result.startswith("{")
-        assert json.loads(result)["transcription"] == "hello"
-
-    @pytest.mark.unit
-    def test_prose_wrapped_fenced_json_still_extracted(self) -> None:
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("text", "normalized"),
+    [
+        (HELLO, HELLO),
+        (f"```json\n{HELLO}\n```", HELLO),
         # JSON wrapped in prose plus a fence is isolated by the brace scan.
-        text = 'Here is the result:\n```json\n{"transcription": "hello"}\n```\nDone!'
-        result = normalize_llm_text(text)
-        assert json.loads(result)["transcription"] == "hello"
-
-    @pytest.mark.unit
-    def test_plain_text_with_embedded_fence_not_reduced(self) -> None:
-        text = "Chapter I opens here.\n```\ncol1 col2\n```\nProse continues."
-        assert normalize_llm_text(text) == text
-
-    @pytest.mark.unit
-    def test_preamble_postamble(self) -> None:
-        text = (
-            "Here is the transcription:\n"
-            '{"transcription": "hello", "no_transcribable_text": false, '
-            '"transcription_not_possible": false, "image_analysis": "text"}\n'
-            "I hope this helps!"
-        )
-        result = normalize_llm_text(text)
-        assert result.startswith("{")
-        assert json.loads(result)["transcription"] == "hello"
-
-    @pytest.mark.unit
-    def test_plain_text_unchanged(self) -> None:
-        text = "The text on this page reads: Lorem ipsum"
-        assert normalize_llm_text(text) == text
-
-    @pytest.mark.unit
-    @pytest.mark.parametrize("text", ["", "   \n\t  "])
-    def test_blank_text_normalizes_to_empty(self, text: str) -> None:
-        assert normalize_llm_text(text) == ""
+        (f"Here is the result:\n```json\n{HELLO}\n```\nDone!", HELLO),
+        (f"Here is the transcription:\n{HELLO}\nI hope this helps!", HELLO),
+        (FENCED_PROSE, FENCED_PROSE),
+        (PLAIN, PLAIN),
+        ("", ""),
+        ("   \n\t  ", ""),
+    ],
+)
+def test_the_json_of_an_answer_is_isolated(text: str, normalized: str) -> None:
+    assert normalize_llm_text(text) == normalized
 
 
-class TestExtractCodeFencedAndPreamble:
-    """Integration tests: extract_transcribed_text with code-fenced and
-    preamble-wrapped LLM responses (custom provider scenarios)."""
-
-    @pytest.mark.unit
-    def test_code_fenced_json_output_text(self) -> None:
-        """Scenario A: Code-fenced JSON from custom provider via output_text."""
-        data = {
-            "output_text": (
-                '```json\n{"transcription": "fenced text", '
-                '"image_analysis": "...", "no_transcribable_text": false, '
-                '"transcription_not_possible": false}\n```'
-            )
-        }
-        assert extract_transcribed_text(data, "test.png") == "fenced text"
-
-    @pytest.mark.unit
-    def test_json_with_preamble_output_text(self) -> None:
-        """Scenario B: JSON with conversational preamble/postamble."""
-        data = {
-            "output_text": (
-                "Here is the transcription:\n"
-                '{"transcription": "preamble text", "image_analysis": "...", '
-                '"no_transcribable_text": false, "transcription_not_possible": false}\n'
-                "I hope this helps!"
-            )
-        }
-        assert extract_transcribed_text(data, "test.png") == "preamble text"
-
-    @pytest.mark.unit
-    def test_plain_text_fallback_output_text(self) -> None:
-        """Scenario C: Plain text with no JSON at all."""
-        data = {
-            "output_text": "The text on this page reads:\nLorem ipsum dolor sit amet."
-        }
-        result = extract_transcribed_text(data, "test.png")
-        assert "Lorem ipsum" in result
-        assert "[transcription error]" not in result
-
-    @pytest.mark.unit
-    def test_code_fenced_no_transcribable_text_flag(self) -> None:
-        """Code-fenced JSON with no_transcribable_text=true."""
-        data = {
-            "output_text": (
-                '```json\n{"transcription": null, "image_analysis": "blank page",'
-                ' "no_transcribable_text": true,'
-                ' "transcription_not_possible": false}\n```'
-            )
-        }
-        assert extract_transcribed_text(data, "test.png") == "[No transcribable text]"
-
-
-def _answer(text: str) -> dict[str, str]:
-    """Wrap a raw model answer the way the provider response dict carries it."""
-    return {"output_text": text}
-
-
-class TestLooselyShapedAnswers:
-    """Answers that bend the schema yield text or a placeholder, not an error."""
-
-    @pytest.mark.unit
-    def test_plain_text_where_object_expected(self) -> None:
-        text = "Erstes Capitel.\nVon der Zubereitung der Suppen."
-        assert extract_transcribed_text(_answer(text), "p.jpg") == text
-
-    @pytest.mark.unit
-    def test_list_where_string_expected(self) -> None:
-        answer = json.dumps({"transcription": ["Line one", "Line two"]})
-        result = extract_transcribed_text(_answer(answer), "p.jpg")
-        assert "Line one" in result
-        assert "Line two" in result
-        assert "[transcription error" not in result
-
-    @pytest.mark.unit
-    def test_list_where_string_expected_in_schema_object(self) -> None:
-        result = extract_transcribed_text({"transcription": ["Line one", "Line two"]})
-        assert "Line one" in result
-        assert "Line two" in result
-
-    @pytest.mark.unit
-    def test_json_array_where_object_expected(self) -> None:
-        answer = '["Line one", "Line two"]'
-        assert extract_transcribed_text(_answer(answer), "p.jpg") == answer
-
-    @pytest.mark.unit
-    def test_object_without_transcription_key_returns_text(self) -> None:
-        answer = json.dumps({"text": "Line one"})
-        assert extract_transcribed_text(_answer(answer), "p.jpg") == answer
-
-    @pytest.mark.unit
-    def test_salvages_object_after_invalid_fenced_block(self) -> None:
-        answer = '```json\n{not json}\n```\n{"transcription": "kept"}'
-        assert extract_transcribed_text(_answer(answer), "p.jpg") == "kept"
-
-    @pytest.mark.unit
-    def test_truncated_json_returns_text(self) -> None:
-        answer = '{"transcription": "cut off mid'
-        assert extract_transcribed_text(_answer(answer), "p.jpg") == answer
-
-    @pytest.mark.unit
-    def test_transcription_not_possible_flag_in_answer(self) -> None:
-        answer = json.dumps({"transcription": None, "transcription_not_possible": True})
-        result = extract_transcribed_text(_answer(answer), "p.jpg")
-        assert result == "[Transcription not possible]"
-
-    @pytest.mark.unit
-    def test_flag_in_fenced_answer_with_prose(self) -> None:
-        answer = (
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("answer", "text"),
+    [
+        (f"```json\n{json.dumps(_page('fenced text'))}\n```", "fenced text"),
+        (f"Here it is:\n{json.dumps(_page('kept'))}\nI hope this helps!", "kept"),
+        (PLAIN, PLAIN),
+        (
+            f"```json\n{json.dumps(_page(None, no_transcribable_text=True))}\n```",
+            NO_TEXT,
+        ),
+        ('{"transcription": ["Line one", "Line two"]}', "['Line one', 'Line two']"),
+        ('["Line one", "Line two"]', '["Line one", "Line two"]'),
+        ('{"text": "Line one"}', '{"text": "Line one"}'),
+        ('```json\n{not json}\n```\n{"transcription": "kept"}', "kept"),
+        ('{"transcription": "cut off mid', '{"transcription": "cut off mid'),
+        (
+            '{"transcription": null, "transcription_not_possible": true}',
+            NOT_POSSIBLE,
+        ),
+        (
             "The page is blank.\n```json\n"
-            '{"transcription": "", "no_transcribable_text": true}\n```'
-        )
-        result = extract_transcribed_text(_answer(answer), "p.jpg")
-        assert result == "[No transcribable text]"
+            '{"transcription": "", "no_transcribable_text": true}\n```',
+            NO_TEXT,
+        ),
+    ],
+)
+def test_an_answer_that_bends_the_schema_still_yields_text(
+    answer: str, text: str
+) -> None:
+    assert extract_transcribed_text({"output_text": answer}, "p.jpg") == text

@@ -41,41 +41,16 @@ def _write_image_only_pdf(path: Path) -> None:
         doc.close()
 
 
-class TestPDFProcessorContextManager:
-    """Context manager opens the PDF on enter and closes it on exit."""
-
-    @pytest.mark.unit
-    def test_enter_opens_document(self, tmp_path: Path) -> None:
-        pdf = tmp_path / "sample.pdf"
-        _write_text_pdf(pdf)
-
-        with PDFProcessor(pdf) as proc:
-            assert proc.doc is not None
-            assert proc.doc.page_count == 1
-
-    @pytest.mark.unit
-    def test_exit_closes_document(self, tmp_path: Path) -> None:
-        pdf = tmp_path / "sample.pdf"
-        _write_text_pdf(pdf)
-
-        proc = PDFProcessor(pdf)
-        with proc:
-            assert proc.doc is not None
-        # After exit, doc should be set back to None
-        assert proc.doc is None
-
-    @pytest.mark.unit
-    def test_close_pdf_is_idempotent(self, tmp_path: Path) -> None:
-        """Calling close_pdf on an already-closed processor should not raise."""
-        pdf = tmp_path / "sample.pdf"
-        _write_text_pdf(pdf)
-
-        proc = PDFProcessor(pdf)
-        proc.open_pdf()
-        proc.close_pdf()
-        # Second close should be a no-op
-        proc.close_pdf()
-        assert proc.doc is None
+@pytest.mark.unit
+def test_the_document_is_open_only_inside_the_context(tmp_path: Path) -> None:
+    pdf = tmp_path / "sample.pdf"
+    _write_text_pdf(pdf)
+    processor = PDFProcessor(pdf)
+    with processor:
+        assert processor.doc is not None
+        assert processor.doc.page_count == 1
+    assert processor.doc is None
+    processor.close_pdf()  # a second close does nothing
 
 
 class TestIsNativePDF:
@@ -184,14 +159,6 @@ class TestTesseractPreprocessing:
 
 class TestGetEffectiveDPI:
     @pytest.mark.unit
-    def test_returns_unchanged_when_no_budget(self, tmp_path: Path) -> None:
-        pdf = tmp_path / "p.pdf"
-        _write_text_pdf(pdf)
-        with pymupdf.open(str(pdf)) as doc:
-            page = doc[0]
-            assert _get_effective_dpi(page, 300, 0) == 300
-
-    @pytest.mark.unit
     def test_returns_unchanged_when_under_budget(self, tmp_path: Path) -> None:
         """A small page well under the pixel budget keeps its target DPI."""
         pdf = tmp_path / "small.pdf"
@@ -206,6 +173,7 @@ class TestGetEffectiveDPI:
             page = d[0]
             # At 300 DPI this is 300x300 = 90_000 pixels, well under 10 MP
             assert _get_effective_dpi(page, 300, 10_000_000) == 300
+            assert _get_effective_dpi(page, 300, 0) == 300  # no budget
 
     @pytest.mark.unit
     def test_clamps_dpi_when_over_budget(self, tmp_path: Path) -> None:

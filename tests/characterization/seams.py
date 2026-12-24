@@ -46,13 +46,8 @@ def load_tool_modules() -> tuple[str, ...]:
 
 def tool_modules() -> list[ModuleType]:
     """Return every loaded module of the tool package."""
-    load_tool_modules()
-    prefix = f"{TOOL_PACKAGE}."
-    return [
-        module
-        for name, module in list(sys.modules.items())
-        if module is not None and (name == TOOL_PACKAGE or name.startswith(prefix))
-    ]
+    names = (*load_tool_modules(), f"{TOOL_PACKAGE}.__main__")
+    return [sys.modules[name] for name in names if name in sys.modules]
 
 
 def tool_definition(name: str) -> tuple[str, str]:

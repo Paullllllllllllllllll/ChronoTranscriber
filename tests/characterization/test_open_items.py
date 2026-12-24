@@ -1,7 +1,7 @@
 """Several items open at once: ``transcribe --open-items`` under one request limit.
 
-The scripted model answers every call after a fixed delay (a scripted error
-after half of it) and counts the calls in flight; a wrapper around the run's
+The scripted model holds every call for a moment, or until the expected number
+is in flight, and counts the calls in flight; a wrapper around the run's
 item step counts the items open. The oracle is that count, the exit code,
 the JSON line, the requests the fake model received and the store's units,
 leases and databases.
@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import sqlite3
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -28,7 +29,9 @@ from tests.characterization.runner import RunResult, run_cli
 pytestmark = pytest.mark.integration
 
 DELAY = 0.5
-"""Seconds every answer takes; a scripted error comes after half of it."""
+"""Seconds an answer takes; a scripted error comes after half of it."""
+SETTLE = 0.05
+"""Seconds an answer still takes once the expected calls are in flight."""
 
 _SLEEP = asyncio.sleep
 """The real sleep: ``run_cli`` makes ``asyncio.sleep`` only yield."""
@@ -38,7 +41,9 @@ class _Probe:
     """The calls in flight and the items open, with their peaks.
 
     *cancel_at* cancels the run once that many items are open; a scripted
-    error waits until *fail_open* items are open, at most a few seconds.
+    error waits until *fail_open* items are open, at most a few seconds. With
+    *overlap* set, an answer waits until that many calls have been in flight
+    at once, at most :data:`DELAY`, and :data:`SETTLE` longer.
     """
 
     def __init__(self, cancel_at: int | None = None) -> None:
@@ -46,6 +51,7 @@ class _Probe:
         self.items = self.items_peak = 0
         self.cancel_at = cancel_at
         self.fail_open = 0
+        self.overlap: int | None = None
 
     async def answer(
         self, model: ScriptedChatModel, messages: Any, kwargs: dict[str, Any]
@@ -62,10 +68,19 @@ class _Probe:
                         break
                     await _SLEEP(0.01)
                 raise
-            await _SLEEP(DELAY)
+            await self._hold()
             return result
         finally:
             self.calls -= 1
+
+    async def _hold(self) -> None:
+        if self.overlap is None:
+            await _SLEEP(DELAY)
+            return
+        deadline = time.monotonic() + DELAY
+        while self.calls_peak < self.overlap and time.monotonic() < deadline:
+            await _SLEEP(0.005)
+        await _SLEEP(SETTLE)
 
     def opened(self) -> None:
         self.items += 1
@@ -167,6 +182,7 @@ def test_open_items_share_the_limit_and_report_in_item_order(
     fake_llm: FakeLLM, probe: _Probe, tmp_path: Path
 ) -> None:
     docs = _docs(tmp_path, SIX)
+    probe.overlap = 4
 
     result = _transcribe(fake_llm, tmp_path, docs, concurrency=4, open_items=3)
 
@@ -188,6 +204,7 @@ def test_one_open_item_runs_the_items_one_after_another(
     fake_llm: FakeLLM, probe: _Probe, tmp_path: Path
 ) -> None:
     docs = _docs(tmp_path, SIX)
+    probe.overlap = 2
 
     result = _transcribe(fake_llm, tmp_path, docs, concurrency=4, open_items=1)
 
@@ -331,6 +348,7 @@ def test_open_items_on_one_item_warns_that_it_has_no_effect(
     fake_llm: FakeLLM, probe: _Probe, tmp_path: Path
 ) -> None:
     docs = _docs(tmp_path, {"a.pdf": 1})
+    probe.overlap = 1
 
     result = _transcribe(fake_llm, tmp_path, docs, open_items=3)
 

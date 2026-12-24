@@ -200,7 +200,7 @@ def test_a_full_write_queue_pauses_provider_calls_until_the_commit_lands(
             async def release() -> None:
                 while not warnings:
                     await asyncio.sleep(0.01)
-                await asyncio.sleep(0.3)
+                await asyncio.sleep(0.1)
                 log.append("release")
                 readers[0].execute("COMMIT")
                 readers[0].close()

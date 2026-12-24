@@ -1215,7 +1215,17 @@ def test_the_force_action_and_the_dry_run_reach_the_command(
     assert {"--dry-run", "--force"} <= set(dry.command)
 
 
-RANDOM_SESSIONS: Final = 300
+RANDOM_SESSIONS: Final[Mapping[str, int]] = MappingProxyType(
+    {
+        "transcribe": 50,
+        "repair": 25,
+        "batch-check": 15,
+        "batch-cancel": 25,
+        "render": 10,
+        "drop": 10,
+    }
+)
+"""Seeded sessions per task; more reach no further option of the smaller tasks."""
 PATIENCE: Final = 120
 """Questions a random session answers before it stops going back."""
 _BACK_RATE: Final = 0.08
@@ -1435,7 +1445,7 @@ def test_random_sessions_print_the_command_of_their_spec(
     workspace: Workspace, task: str
 ) -> None:
     texts = _texts(workspace)
-    for seed in range(RANDOM_SESSIONS // len(FLOWS)):
+    for seed in range(RANDOM_SESSIONS[task]):
         rng = random.Random(f"{task}-{seed}")
         defaults = _random_defaults(rng, workspace)
         session = workspace.session(defaults, named=rng.random() < 0.5)

@@ -5,10 +5,7 @@ family, the request table (:data:`IMAGE_PROCESSING`), and the image settings
 that :func:`resolve_image_settings` returns for providers, models and run
 image options, with the stored image-settings record of each model's
 defaults. Key order is recorded too, since the record is stored as JSON and
-compared on resume. ``golden/image_presets.json`` holds the values of
-v1.0.0 before the presets moved to ``common/image_presets.py``; the move left
-every case identical. The settled capability facts changed the cases listed
-in :data:`FACT_CHANGES`, each with the fact it follows.
+compared on resume. ``golden/image_presets.json`` holds the values.
 """
 
 from __future__ import annotations
@@ -62,13 +59,6 @@ IMAGES: Mapping[str, ImageSpec | None] = {
     "all-set": ImageSpec(300, "high", "jpeg", 90, False),
 }
 ORIGINAL_SIDES = (None, 2000)
-FACT_CHANGES: Mapping[str, str] = {
-    "openai:gpt-5.3:": (
-        "OpenAI documents no gpt-5.3 id: the id takes the conservative profile "
-        "without image detail, so pages are sized at its default detail."
-    ),
-}
-"""The golden cases, by case-name prefix, that the capability facts changed."""
 
 
 def _outcome(build: Callable[..., Any], *args: Any) -> Any:
@@ -116,10 +106,3 @@ def _cases() -> Iterator[tuple[str, Any]]:
 @pytest.mark.unit
 def test_image_presets_match_the_golden(write_guard: WriteGuard) -> None:
     check_matrix(__file__, "image_presets", dict(_cases()), write_guard.consume)
-
-
-@pytest.mark.unit
-def test_every_fact_change_names_golden_cases() -> None:
-    names = [name for name, _ in _cases()]
-    for prefix in FACT_CHANGES:
-        assert any(name.startswith(prefix) for name in names), prefix

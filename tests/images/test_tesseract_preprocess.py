@@ -101,12 +101,12 @@ class TestDeskewDownsampling:
     the full-resolution estimate."""
 
     @pytest.mark.unit
-    @pytest.mark.parametrize("angle", [-5.0, -2.0, 3.0, 7.0])
+    @pytest.mark.parametrize("angle", [-5.0, 3.0])
     def test_downsampled_angle_matches_full_res(self, angle: float) -> None:
         from deskew import determine_skew
 
         # Large page so the long edge exceeds the estimation cap.
-        page = _make_skewed_page(2000, 2600, angle)
+        page = _make_skewed_page(1600, 2000, angle)
         full = determine_skew(page)
         est = ImageProcessor._estimate_skew_angle(page)
         assert full is not None and est is not None

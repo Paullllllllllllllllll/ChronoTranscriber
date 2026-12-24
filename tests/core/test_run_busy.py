@@ -5,7 +5,7 @@ Run on Windows with (``<repo>`` is the repository root):
     uv --directory <repo> run pytest tests/core/test_run_busy.py -q
 
 When the first page reaches the scripted model, a second thread opens the
-run's database, starts a read transaction and holds it for about 3 s. Under
+run's database, starts a read transaction and holds it for a second. Under
 the rollback journal every commit of the run waits until that read ends. The
 busy timeout and the warning interval are patched short, so the run warns
 while it waits; it must still finish every page without a failed unit.
@@ -14,7 +14,7 @@ The second test blocks the run's reads. When the item starts, a reader holds
 a transaction for three busy-timeout cycles and another program's write queues
 behind it; a writer waiting to commit refuses new reads, so the item's first
 read is busy for longer than one busy timeout. The busy timeout and warning
-interval keep the production ratio (1 s and 2 s against 30 s and 60 s); the
+interval keep the production ratio of 30 s to 60 s; the
 read must wait, warn and finish the item without a failed unit.
 """
 
@@ -31,6 +31,7 @@ import pymupdf
 import pytest
 
 import chronotranscriber.run as core
+from chronotranscriber.common import sqlite as sqlite_module
 from chronotranscriber.common.contract import ExitCode, exit_code_for
 from chronotranscriber.common.sqlite import read_rows
 from chronotranscriber.common.testing import FakeRequest
@@ -41,9 +42,9 @@ from tests.llm import helpers
 from tests.recording_events import RecordingEvents
 
 PAGES = 10
-HOLD_SECONDS = 3.0
-RATIO_BUSY_TIMEOUT = 1.0
-RATIO_WARN_INTERVAL = 2.0
+HOLD_SECONDS = 1.0
+RATIO_BUSY_TIMEOUT = 0.3
+RATIO_WARN_INTERVAL = 0.6
 QUEUED_HOLD_SECONDS = 3 * RATIO_BUSY_TIMEOUT
 OTHER_NOTE = "written by another program"
 PAGE: dict[str, Any] = {
@@ -103,6 +104,8 @@ def test_a_reader_holding_a_transaction_delays_but_never_fails_the_run(
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setattr(core, "BUSY_TIMEOUT", 0.1)
     monkeypatch.setattr(core, "BUSY_WARN_INTERVAL", 0.3)
+    # Short pauses, so that the held second still sees many retries.
+    monkeypatch.setattr(sqlite_module, "RETRY_DELAY_MAX", 0.05)
     out = tmp_path / "out"
     db = out / DATABASE_NAME
     reader = Reader(db, HOLD_SECONDS)
@@ -124,7 +127,6 @@ def test_a_reader_holding_a_transaction_delays_but_never_fails_the_run(
     run_plan = core.plan(spec, make_settings(rate_limits=((100_000, 1),)))
     events = RecordingEvents()
 
-    started = time.monotonic()
     result = asyncio.run(core.run(run_plan, events))
     finished = time.monotonic()
     reader.join(10)
@@ -134,7 +136,7 @@ def test_a_reader_holding_a_transaction_delays_but_never_fails_the_run(
     busy = [message for message in events.of("warning") if "is busy" in message]
     assert busy, events.of("warning")
     assert all(str(db) in message for message in busy)
-    assert finished - started >= HOLD_SECONDS - 0.5
+    assert finished >= reader.released_at
     assert exit_code_for(failed=result.failed) == ExitCode.OK
     assert (result.complete, result.failed) == (1, 0)
     units = read_rows(db, "units", order_by=["idx"])
@@ -229,7 +231,7 @@ def test_a_read_behind_a_queued_write_waits_and_the_item_completes(
 
     assert (events.reader.error, events.writer.error) == (None, None)
     assert events.blocked_at is not None and events.reader.released_at is not None
-    assert finished - events.blocked_at >= QUEUED_HOLD_SECONDS - 0.5
+    assert finished >= events.reader.released_at > events.blocked_at
     busy = [message for message in events.of("warning") if "is busy" in message]
     assert busy, events.of("warning")
     assert all(str(db) in message for message in busy)

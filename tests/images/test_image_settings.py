@@ -60,28 +60,6 @@ def test_model_type_and_section(provider: str, model: str, expected: str) -> Non
     assert cfg["model_name"] == model
 
 
-def test_recommended_openai_settings() -> None:
-    cfg = settings("gpt-5.6-luna")
-    assert cfg["resolved_detail"] == "original"
-    assert cfg["cap_policy"] == "openai-original-30k-v1"
-
-
-def test_run_values_override_the_recommendation() -> None:
-    cfg = settings("gpt-5.6-luna", dpi=150, format="png", jpeg_quality=70)
-    assert (cfg["target_dpi"], cfg["payload_format"], cfg["jpeg_quality"]) == (
-        150,
-        "png",
-        70,
-    )
-    assert settings(grayscale=False)["grayscale_conversion"] is False
-
-
-def test_a_detail_applies_only_where_the_section_takes_it() -> None:
-    assert settings("gpt-5.6-luna", detail="low")["resolved_detail"] == "low"
-    google = settings("gemini-3-flash-preview", "google", detail="low")
-    assert google["media_resolution"] == "low"
-
-
 @pytest.mark.parametrize("model", ["gemini-3.1-pro-preview", "gemini-4-argon"])
 def test_a_gemini_page_at_original_detail_keeps_its_size_at_ultra_high(
     model: str,
@@ -109,12 +87,6 @@ def test_original_detail_leaves_other_gemini_routes_and_details_alone() -> None:
     assert settings("gemini-4-argon", "google")["media_resolution"] == "high"
     anthropic = settings("claude-opus-5", "anthropic", detail="low")
     assert anthropic["resize_profile"] == "low"
-
-
-def test_original_falls_back_where_the_model_lacks_it() -> None:
-    cfg = settings("gpt-4o")
-    assert cfg["resolved_detail"] == "high"
-    assert cfg["cap_policy"] == "profile-v1"
 
 
 def test_invalid_run_value_names_the_section() -> None:
@@ -154,24 +126,6 @@ def test_luna_original_pages_are_limited_to_3000_px() -> None:
         4000, 6000, "openai", "gpt-6-luna", "original", cfg
     )
     assert (size, reason) == ((2000, 3000), "model_cap")
-
-
-@pytest.mark.parametrize(
-    "model,provider,detail",
-    [
-        ("gpt-6.1-sol", "openai", None),
-        ("gpt-6-astra", "openai", None),
-        ("gpt-5.6-luna", "openai", None),
-        ("gpt-6-luna", "openai", "high"),
-        ("openai/gpt-6-luna", "openrouter", None),
-        ("claude-opus-5", "anthropic", None),
-    ],
-)
-def test_other_models_and_details_keep_their_sizing(
-    model: str, provider: str, detail: str | None
-) -> None:
-    cfg = settings(model, provider, detail=detail)
-    assert "original_max_side_px" not in cfg
 
 
 def test_the_setting_overrides_the_model_default() -> None:

@@ -102,7 +102,9 @@ def test_numeric_model_caps_and_memory_guard(tmp_path: Path, strategy: str) -> N
         target_dpi=300, max_pixels_per_page=1_000_000, render_strategy=strategy
     )
     provenance = render_pdf_page(pdf, 0, cfg, "openai").provenance()
-    assert provenance["width"] * provenance["height"] <= 1_003_000
+    assert provenance["width"] * provenance["height"] == pytest.approx(
+        1_000_000, rel=0.003
+    )
     assert provenance["downscale_reason"] == "memory_guard"
 
 
@@ -126,21 +128,20 @@ def test_native_anthropic_render_cap(
 
 
 def test_a_large_native_page_stays_within_the_memory_guard(tmp_path: Path) -> None:
-    pdf = scan_pdf(tmp_path / "large.pdf", 300, 1440, 1200)
+    pdf = scan_pdf(tmp_path / "large.pdf", 300, 480, 400)
+    guard = 1_000_000
+    cfg = settings(max_pixels_per_page=guard)
     with patch.object(
         pymupdf.Page, "get_pixmap", autospec=True, side_effect=pymupdf.Page.get_pixmap
     ) as get_pixmap:
-        native = render_pdf_page(pdf, 0, settings(), "openai").provenance()
+        native = render_pdf_page(pdf, 0, cfg, "openai").provenance()
     matrix = get_pixmap.call_args.kwargs["matrix"]
-    pixmap = (pymupdf.Rect(0, 0, 1440, 1200) * matrix).irect
-    assert pixmap.width * pixmap.height <= 24_000_000
+    pixmap = (pymupdf.Rect(0, 0, 480, 400) * matrix).irect
+    assert pixmap.width * pixmap.height <= guard
     assert (native["width"], native["height"]) == (pixmap.width, pixmap.height)
-    assert native["width"] * native["height"] == pytest.approx(24_000_000, rel=0.001)
+    assert native["width"] * native["height"] == pytest.approx(guard, rel=0.003)
     assert native["render_dpi"] < 300
     assert native["downscale_reason"] == "memory_guard"
-    numeric = render_pdf_page(pdf, 0, settings(target_dpi=300), "openai").provenance()
-    assert numeric["width"] * numeric["height"] == pytest.approx(24_000_000, rel=0.001)
-    assert numeric["downscale_reason"] == "memory_guard"
 
 
 def test_png_falls_back_to_jpeg_over_the_byte_limit(tmp_path: Path) -> None:

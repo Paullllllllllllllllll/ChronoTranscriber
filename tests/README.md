@@ -4,9 +4,8 @@
 
 ```text
 tests/
-├── conftest.py            # hermetic harness and shared fixtures
+├── conftest.py            # installs the harness; shared fixtures and builders
 ├── recording_events.py    # run events recorded for assertions
-├── test_hermetic.py       # tests of the harness itself
 ├── test_logging_setup.py  # logging is configured at run time, not on import
 ├── matrix_golden.py       # golden JSON of the request and image matrices
 ├── fixture_paths.py       # placeholder root of fixture paths
@@ -44,7 +43,8 @@ of a matrix of providers, models and options with their golden JSON
 
 ## Hermetic Harness
 
-`tests/conftest.py` isolates every test from the machine it runs on.
+`tests/common/harness.py`, installed by `tests/conftest.py`, isolates every
+test from the machine it runs on.
 At session start it removes every environment variable whose name
 contains `API_KEY`, points `HOME`, `USERPROFILE`, `APPDATA`,
 `LOCALAPPDATA`, `HOMEDRIVE`, `HOMEPATH` and the `XDG_*` variables at a
@@ -56,8 +56,7 @@ that setup under `tmp_path`:
 - the home variables and `tempfile.tempdir`;
 - the default settings file (`config/settings.yaml`), so a real settings
   file in the repository is never read;
-- the default logs directory;
-- empty shared rate limiters.
+- the default logs directory.
 
 The same fixture blocks connections to any non-loopback address,
 refuses to start a ChronoTranscriber entry point (the `chronotranscriber`
@@ -66,6 +65,10 @@ removes the log handlers a test installed. A write guard records
 every file a test opens for writing; a write outside the pytest base
 temp directory fails the test. The `write_guard` fixture lets a test
 consume an expected write, as the golden update does.
+
+Outside `tests/common/`, the autouse `_unsynced_commits` fixture commits to
+SQLite without flushing to the disk, which only a power loss could reveal; the
+journal and the locks are the real ones.
 
 ## Running Tests
 

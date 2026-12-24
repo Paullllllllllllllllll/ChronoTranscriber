@@ -25,50 +25,21 @@ class TestCreateSafeDirectoryName:
 
     @pytest.mark.unit
     def test_short_name_unchanged_with_hash(self) -> None:
-        """Test that short names get hash appended."""
-        result = create_safe_directory_name("short_name")
-        assert result.startswith("short_name-")
-        assert len(result) == len("short_name") + 1 + HASH_LENGTH  # name + dash + hash
+        """A short name gets its hash appended, before a suffix."""
+        name = f"short_name-{_compute_name_hash('short_name')}"
+        assert create_safe_directory_name("short_name") == name
+        assert create_safe_directory_name("short_name", "_files") == f"{name}_files"
+        assert len(_compute_name_hash("short_name")) == HASH_LENGTH
 
     @pytest.mark.unit
-    def test_long_name_truncated(self) -> None:
-        """Test that long names are truncated."""
-        long_name = "A" * 200
-        result = create_safe_directory_name(long_name)
-        assert len(result) <= MAX_SAFE_NAME_LENGTH
-        assert "-" in result  # Should have hash separator
-
-    @pytest.mark.unit
-    def test_suffix_included(self) -> None:
-        """Test that suffix is appended correctly."""
-        result = create_safe_directory_name("document", suffix="_working_files")
-        assert result.endswith("_working_files")
-
-    @pytest.mark.unit
-    def test_long_name_with_suffix(self) -> None:
-        """Test long name with suffix stays within limits."""
-        long_name = "Very long document name that exceeds normal limits" * 3
-        suffix = "_working_files"
-        result = create_safe_directory_name(long_name, suffix=suffix)
-        assert len(result) <= MAX_SAFE_NAME_LENGTH
-        assert result.endswith(suffix)
-
-    @pytest.mark.unit
-    def test_hash_provides_uniqueness(self) -> None:
-        """Test that different names produce different hashes."""
-        result1 = create_safe_directory_name("document_a")
-        result2 = create_safe_directory_name("document_b")
-        # Extract hashes (after last dash, before suffix)
-        hash1 = result1.split("-")[-1]
-        hash2 = result2.split("-")[-1]
-        assert hash1 != hash2
-
-    @pytest.mark.unit
-    def test_same_name_produces_same_hash(self) -> None:
-        """Test that same name always produces same hash."""
-        result1 = create_safe_directory_name("consistent_name")
-        result2 = create_safe_directory_name("consistent_name")
-        assert result1 == result2
+    @pytest.mark.parametrize("suffix", ["", "_working_files"])
+    def test_long_names_are_truncated_and_stay_distinct(self, suffix: str) -> None:
+        names = [
+            create_safe_directory_name("A" * 200 + end, suffix) for end in ("a", "b")
+        ]
+        assert all(len(name) <= MAX_SAFE_NAME_LENGTH for name in names)
+        assert all(name.endswith(suffix) for name in names)
+        assert names[0] != names[1]
 
     @pytest.mark.unit
     def test_trailing_punctuation_stripped(self) -> None:

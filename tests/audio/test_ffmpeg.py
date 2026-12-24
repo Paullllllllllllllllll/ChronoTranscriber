@@ -306,6 +306,18 @@ class TestEncoderArgs:
         assert "Unknown chunk_format" in caplog.text
 
 
+def _cut(src: Path, dst: Path, **changes: Any) -> None:
+    """Cut the whole of *src* to mono MP3 at 16 kHz, with *changes*."""
+    options: dict[str, Any] = {
+        "start": 0.0,
+        "duration": None,
+        "chunk_format": "mp3",
+        "mono": True,
+        "sample_rate": 16000,
+    }
+    cut_segment(src, dst, **{**options, **changes})
+
+
 @pytest.mark.unit
 class TestCutSegment:
     @pytest.fixture
@@ -321,276 +333,97 @@ class TestCutSegment:
     def test_raises_when_ffmpeg_is_unavailable(
         self, monkeypatch: pytest.MonkeyPatch, paths: tuple[Path, Path]
     ) -> None:
-        src, dst = paths
         monkeypatch.setattr(ffmpeg_runtime, "is_ffmpeg_available", lambda: False)
         with pytest.raises(RuntimeError, match="FFmpeg is required"):
-            cut_segment(
-                src,
-                dst,
-                start=0.0,
-                duration=None,
-                chunk_format="mp3",
-                mono=True,
-                sample_rate=16000,
-            )
+            _cut(*paths)
 
-    def test_argv_always_carries_nostdin_and_never_uses_a_shell(
+    def test_a_segment_seeks_the_input_and_keeps_the_first_audio_track(
         self, monkeypatch: pytest.MonkeyPatch, paths: tuple[Path, Path]
     ) -> None:
         src, dst = paths
         calls = _record_run(monkeypatch, _Completed(returncode=0))
-        cut_segment(
-            src,
-            dst,
-            start=12.5,
-            duration=30.0,
-            chunk_format="mp3",
-            mono=True,
-            sample_rate=16000,
-        )
+
+        _cut(src, dst, start=600.0, duration=300.0)
+        _cut(src, dst)
+
         argv = calls[0]["argv"]
         assert isinstance(argv, list)
-        assert "-nostdin" in argv
         assert calls[0]["kwargs"].get("shell") in (None, False)
-
-    def test_seek_precedes_the_input(
-        self, monkeypatch: pytest.MonkeyPatch, paths: tuple[Path, Path]
-    ) -> None:
-        src, dst = paths
-        calls = _record_run(monkeypatch, _Completed(returncode=0))
-        cut_segment(
-            src,
-            dst,
-            start=600.0,
-            duration=600.0,
-            chunk_format="mp3",
-            mono=True,
-            sample_rate=16000,
-        )
-        argv = calls[0]["argv"]
+        assert "-nostdin" in argv and "-vn" in argv
         assert argv.index("-ss") < argv.index("-i")
         assert argv[argv.index("-ss") + 1] == "600.000"
-        assert argv[argv.index("-t") + 1] == "600.000"
+        assert argv[argv.index("-t") + 1] == "300.000"
         assert argv[argv.index("-i") + 1] == str(src)
-
-    def test_open_ended_segment_omits_the_duration_flag(
-        self, monkeypatch: pytest.MonkeyPatch, paths: tuple[Path, Path]
-    ) -> None:
-        src, dst = paths
-        calls = _record_run(monkeypatch, _Completed(returncode=0))
-        cut_segment(
-            src,
-            dst,
-            start=0.0,
-            duration=None,
-            chunk_format="mp3",
-            mono=True,
-            sample_rate=16000,
-        )
-        assert "-t" not in calls[0]["argv"]
-
-    def test_video_streams_and_extra_audio_tracks_are_dropped(
-        self, monkeypatch: pytest.MonkeyPatch, paths: tuple[Path, Path]
-    ) -> None:
-        src, dst = paths
-        calls = _record_run(monkeypatch, _Completed(returncode=0))
-        cut_segment(
-            src,
-            dst,
-            start=0.0,
-            duration=None,
-            chunk_format="mp3",
-            mono=True,
-            sample_rate=16000,
-        )
-        argv = calls[0]["argv"]
-        assert "-vn" in argv
         assert argv[argv.index("-map") + 1] == "0:a:0"
-
-    def test_mp3_mono_encoder_flags(
-        self, monkeypatch: pytest.MonkeyPatch, paths: tuple[Path, Path]
-    ) -> None:
-        src, dst = paths
-        calls = _record_run(monkeypatch, _Completed(returncode=0))
-        cut_segment(
-            src,
-            dst,
-            start=0.0,
-            duration=None,
-            chunk_format="mp3",
-            mono=True,
-            sample_rate=16000,
-        )
-        argv = calls[0]["argv"]
-        assert argv[-9:] == [
-            "-ac",
-            "1",
-            "-ar",
-            "16000",
-            "-c:a",
-            "libmp3lame",
-            "-q:a",
-            "4",
-            str(dst),
-        ]
-        assert argv[argv.index("-ac") + 1] == "1"
-        assert argv[argv.index("-ar") + 1] == "16000"
-        assert argv[-1] == str(dst)
-
-    def test_mp3_stereo_omits_the_channel_flag(
-        self, monkeypatch: pytest.MonkeyPatch, paths: tuple[Path, Path]
-    ) -> None:
-        src, dst = paths
-        calls = _record_run(monkeypatch, _Completed(returncode=0))
-        cut_segment(
-            src,
-            dst,
-            start=0.0,
-            duration=None,
-            chunk_format="mp3",
-            mono=False,
-            sample_rate=44100,
-        )
-        argv = calls[0]["argv"]
-        assert "-ac" not in argv
-        assert argv[argv.index("-ar") + 1] == "44100"
-
-    def test_wav16_encoder_flags_and_wav_destination(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ) -> None:
-        src = tmp_path / "rec.flac"
-        src.write_bytes(b"fLaC")
-        dst = tmp_path / "out" / "rec_chunk_0001.wav"
-        calls = _record_run(monkeypatch, _Completed(returncode=0))
-        cut_segment(
-            src,
-            dst,
-            start=0.0,
-            duration=None,
-            chunk_format="wav16",
-            mono=False,
-            sample_rate=16000,
-        )
-        argv = calls[0]["argv"]
-        assert "pcm_s16le" in argv
-        # wav16 is emitted mono regardless of the mono flag.
-        assert argv[argv.index("-ac") + 1] == "1"
-        assert argv[-1].endswith(".wav")
-
-    def test_copy_format_carries_no_resampling_flags(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ) -> None:
-        src = tmp_path / "rec.m4a"
-        src.write_bytes(b"ftyp")
-        dst = tmp_path / "out" / "rec_chunk_0001.m4a"
-        calls = _record_run(monkeypatch, _Completed(returncode=0))
-        cut_segment(
-            src,
-            dst,
-            start=5.0,
-            duration=10.0,
-            chunk_format="copy",
-            mono=True,
-            sample_rate=16000,
-        )
-        argv = calls[0]["argv"]
-        assert argv[argv.index("-c:a") + 1] == "copy"
-        assert "-ac" not in argv
-        assert "-ar" not in argv
-
-    def test_destination_parent_is_created(
-        self, monkeypatch: pytest.MonkeyPatch, paths: tuple[Path, Path]
-    ) -> None:
-        src, dst = paths
-        _record_run(monkeypatch, _Completed(returncode=0))
-        cut_segment(
-            src,
-            dst,
-            start=0.0,
-            duration=None,
-            chunk_format="mp3",
-            mono=True,
-            sample_rate=16000,
-        )
+        assert "-t" not in calls[1]["argv"]
         assert dst.parent.is_dir()
 
-    def test_non_zero_exit_raises_with_the_stderr_tail(
+    @pytest.mark.parametrize(
+        ("options", "suffix", "encoder"),
+        [
+            (
+                {},
+                ".mp3",
+                ["-ac", "1", "-ar", "16000", "-c:a", "libmp3lame", "-q:a", "4"],
+            ),
+            (
+                {"mono": False, "sample_rate": 44100},
+                ".mp3",
+                ["-ar", "44100", "-c:a", "libmp3lame", "-q:a", "4"],
+            ),
+            # wav16 is emitted mono regardless of the mono flag.
+            (
+                {"chunk_format": "wav16", "mono": False},
+                ".wav",
+                ["-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"],
+            ),
+            ({"chunk_format": "copy"}, ".m4a", ["-c:a", "copy"]),
+        ],
+        ids=["mp3-mono", "mp3-stereo", "wav16", "copy"],
+    )
+    def test_the_encoder_flags_follow_the_format(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        paths: tuple[Path, Path],
+        options: dict[str, Any],
+        suffix: str,
+        encoder: list[str],
+    ) -> None:
+        src, dst = paths[0], paths[1].with_suffix(suffix)
+        calls = _record_run(monkeypatch, _Completed(returncode=0))
+        _cut(src, dst, **options)
+        argv = calls[0]["argv"]
+        assert argv[argv.index("0:a:0") + 1 :] == [*encoder, str(dst)]
+
+    def test_a_failed_cut_raises_with_a_bounded_stderr_tail(
         self, monkeypatch: pytest.MonkeyPatch, paths: tuple[Path, Path]
     ) -> None:
-        src, dst = paths
-        _record_run(
-            monkeypatch,
-            _Completed(returncode=1, stderr=b"Invalid argument: bogus codec"),
-        )
+        stderr = b"E" * 5000 + b"Invalid argument: bogus codec"
+        _record_run(monkeypatch, _Completed(returncode=1, stderr=stderr))
         with pytest.raises(RuntimeError) as excinfo:
-            cut_segment(
-                src,
-                dst,
-                start=0.0,
-                duration=None,
-                chunk_format="mp3",
-                mono=True,
-                sample_rate=16000,
-            )
+            _cut(*paths)
         message = str(excinfo.value)
         assert "exit 1" in message
         assert "Invalid argument: bogus codec" in message
-        assert src.name in message
-
-    def test_stderr_tail_is_bounded(
-        self, monkeypatch: pytest.MonkeyPatch, paths: tuple[Path, Path]
-    ) -> None:
-        src, dst = paths
-        _record_run(monkeypatch, _Completed(returncode=2, stderr=b"E" * 5000 + b"TAIL"))
-        with pytest.raises(RuntimeError) as excinfo:
-            cut_segment(
-                src,
-                dst,
-                start=0.0,
-                duration=None,
-                chunk_format="mp3",
-                mono=True,
-                sample_rate=16000,
-            )
-        assert "TAIL" in str(excinfo.value)
-        assert len(str(excinfo.value)) < 1500
+        assert paths[0].name in message
+        assert len(message) < 1500
 
     def test_subprocess_failure_is_wrapped_in_a_runtime_error(
         self, monkeypatch: pytest.MonkeyPatch, paths: tuple[Path, Path]
     ) -> None:
-        src, dst = paths
-
         def _run(argv: Any, **kwargs: Any) -> Any:
             raise OSError("exec format error")
 
         monkeypatch.setattr(ffmpeg_runtime.subprocess, "run", _run)
         with pytest.raises(RuntimeError, match="Could not run ffmpeg"):
-            cut_segment(
-                src,
-                dst,
-                start=0.0,
-                duration=None,
-                chunk_format="mp3",
-                mono=True,
-                sample_rate=16000,
-            )
+            _cut(*paths)
 
     def test_configured_executable_is_used_as_argv_zero(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, paths: tuple[Path, Path]
     ) -> None:
-        src, dst = paths
         exe = tmp_path / "custom-ffmpeg.exe"
         exe.write_text("x", encoding="utf-8")
         configure_ffmpeg_executables(str(exe))
-        monkeypatch.setattr(ffmpeg_runtime, "is_ffmpeg_available", lambda: True)
         calls = _record_run(monkeypatch, _Completed(returncode=0))
-        cut_segment(
-            src,
-            dst,
-            start=0.0,
-            duration=None,
-            chunk_format="mp3",
-            mono=True,
-            sample_rate=16000,
-        )
+        _cut(*paths)
         assert calls[0]["argv"][0] == str(exe)

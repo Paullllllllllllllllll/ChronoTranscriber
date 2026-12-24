@@ -33,7 +33,7 @@ from tests.batch.conftest import World, load_batches
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CHILD = "tests/batch/submit_child.py"
-LEASE_TTL = 1.0
+LEASE_TTL = 0.5
 TIMEOUT = 120.0
 
 

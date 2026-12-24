@@ -17,6 +17,7 @@ from PIL import Image as PILImage
 from chronotranscriber import ext
 from chronotranscriber.common.retry import Decision, RunStopped
 from chronotranscriber.common.settings_schema import Decisions
+from chronotranscriber.common.testing import skip_waits
 from chronotranscriber.llm.caller import CallEnv
 from chronotranscriber.llm.decide import SKIPPED_OUTCOME, PageDecider, PageDecision
 from chronotranscriber.methods.llm import LlmTranscriber
@@ -107,7 +108,10 @@ def test_the_runner_sends_the_pre_pass_request_as_before() -> None:
     assert last["state"][1]["text"] == "Image 1:"
 
 
-def test_a_malformed_answer_counts_its_billed_usage() -> None:
+def test_a_malformed_answer_counts_its_billed_usage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    skip_waits(monkeypatch)
     calls: list[int] = []
 
     def handler(request: httpx.Request) -> httpx.Response:

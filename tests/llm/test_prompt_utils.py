@@ -16,198 +16,71 @@ from chronotranscriber.llm.prompt_utils import (
     render_prompt_with_schema,
 )
 
+SCHEMA = {"type": "object"}
+RENDERED = '{\n  "type": "object"\n}'
+SECTION = "Additional context:\n{{ADDITIONAL_CONTEXT}}"
 
-class TestRenderPromptWithSchema:
-    """Tests for render_prompt_with_schema function."""
 
-    @pytest.mark.unit
-    def test_replaces_token(self) -> None:
-        """Test replacement of {{TRANSCRIPTION_SCHEMA}} token."""
-        prompt = "Use this schema: {{TRANSCRIPTION_SCHEMA}}"
-        schema = {"type": "object", "properties": {"text": {"type": "string"}}}
-
-        result = render_prompt_with_schema(prompt, schema)
-
-        assert "{{TRANSCRIPTION_SCHEMA}}" not in result
-        assert '"type": "object"' in result
-
-    @pytest.mark.unit
-    def test_replaces_marker_with_json(self) -> None:
-        """Test replacement of JSON after 'The JSON schema:' marker."""
-        prompt = 'Use this. The JSON schema:\n{"old": "schema"}'
-        schema = {"new": "schema"}
-
-        result = render_prompt_with_schema(prompt, schema)
-
-        assert '"new": "schema"' in result
-        assert '"old": "schema"' not in result
-
-    @pytest.mark.unit
-    def test_marker_block_ends_at_its_own_brace(self) -> None:
-        """A closing brace in text after the schema block stays in place."""
-        prompt = (
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("prompt", "expected"),
+    [
+        ("Use: {{TRANSCRIPTION_SCHEMA}}", f"Use: {RENDERED}"),
+        ('A. The JSON schema:\n{"old": 1}', f"A. The JSON schema:\n{RENDERED}"),
+        ("A. The JSON schema:", f"A. The JSON schema:\n{RENDERED}"),
+        ("Transcribe.", f"Transcribe.\n\nThe JSON schema:\n{RENDERED}"),
+        # A closing brace in text after the schema block stays in place.
+        (
             'The JSON schema:\n{"old": {"nested": 1}}\n'
-            "Write sums as {a+b}; never emit a lone }.\n"
-            "{{ADDITIONAL_CONTEXT}}"
-        )
-
-        result = render_prompt_with_schema(prompt, {"new": "schema"})
-
-        assert result.startswith('The JSON schema:\n{\n  "new": "schema"\n}\n')
-        assert result.endswith(
-            "Write sums as {a+b}; never emit a lone }.\n{{ADDITIONAL_CONTEXT}}"
-        )
-        assert '"old"' not in result
-
-    @pytest.mark.unit
-    def test_appends_when_no_marker(self) -> None:
-        """Test that schema is appended when no token or marker exists."""
-        prompt = "Transcribe the text from this image."
-        schema = {"type": "object"}
-
-        result = render_prompt_with_schema(prompt, schema)
-
-        assert "The JSON schema:" in result
-        assert '"type": "object"' in result
-
-    @pytest.mark.unit
-    def test_empty_schema(self) -> None:
-        """Test with empty schema."""
-        prompt = "{{TRANSCRIPTION_SCHEMA}}"
-        schema = {}
-
-        result = render_prompt_with_schema(prompt, schema)
-
-        assert "{}" in result
-
-    @pytest.mark.unit
-    def test_marker_at_end(self) -> None:
-        """Test marker at end of prompt."""
-        prompt = "Instructions here. The JSON schema:"
-        schema = {"type": "object"}
-
-        result = render_prompt_with_schema(prompt, schema)
-
-        assert "Instructions here." in result
-        assert '"type": "object"' in result
+            "Write sums as {a+b}; never emit a lone }.\n{{ADDITIONAL_CONTEXT}}",
+            f"The JSON schema:\n{RENDERED}\n"
+            "Write sums as {a+b}; never emit a lone }.\n{{ADDITIONAL_CONTEXT}}",
+        ),
+    ],
+    ids=["token", "marker", "marker-at-end", "appended", "own-brace"],
+)
+def test_the_schema_replaces_its_token_or_block(prompt: str, expected: str) -> None:
+    assert render_prompt_with_schema(prompt, SCHEMA) == expected
 
 
-class TestInjectAdditionalContext:
-    """Tests for inject_additional_context function."""
-
-    @pytest.mark.unit
-    def test_replaces_marker(self) -> None:
-        """Test replacement of {{ADDITIONAL_CONTEXT}} marker."""
-        prompt = "Consider: {{ADDITIONAL_CONTEXT}}"
-        context = "This is historical document from 1850."
-
-        result = inject_additional_context(prompt, context)
-
-        assert "{{ADDITIONAL_CONTEXT}}" not in result
-        assert "historical document from 1850" in result
-
-    @pytest.mark.unit
-    def test_no_marker_unchanged(self) -> None:
-        """Test that prompt without marker is unchanged."""
-        prompt = "No marker in this prompt."
-        context = "Some context"
-
-        result = inject_additional_context(prompt, context)
-
-        assert result == prompt
-
-    @pytest.mark.unit
-    @pytest.mark.parametrize("context", ["", None, "   \n\t  "])
-    def test_blank_context_removes_section(self, context: str | None) -> None:
-        """A blank or missing context removes the Additional context section."""
-        prompt = "Additional context:\n{{ADDITIONAL_CONTEXT}}\n\nOther content."
-
-        result = inject_additional_context(prompt, context)
-
-        assert "{{ADDITIONAL_CONTEXT}}" not in result
-        assert "Additional context:" not in result
-        assert "Other content." in result
-
-    @pytest.mark.unit
-    def test_context_trimmed(self) -> None:
-        """Test that context whitespace is trimmed."""
-        prompt = "Context: {{ADDITIONAL_CONTEXT}}"
-        context = "  trimmed content  "
-
-        result = inject_additional_context(prompt, context)
-
-        assert "trimmed content" in result
-        assert "  trimmed" not in result
-
-    @pytest.mark.unit
-    def test_multiple_markers_all_replaced(self) -> None:
-        """Test that multiple markers are all replaced."""
-        prompt = "First: {{ADDITIONAL_CONTEXT}} Second: {{ADDITIONAL_CONTEXT}}"
-        context = "context value"
-
-        result = inject_additional_context(prompt, context)
-
-        assert result.count("context value") == 2
-        assert "{{ADDITIONAL_CONTEXT}}" not in result
-
-    @pytest.mark.unit
-    def test_multiline_context(self) -> None:
-        """Test with multiline context."""
-        prompt = "Context: {{ADDITIONAL_CONTEXT}}"
-        context = "Line 1\nLine 2\nLine 3"
-
-        result = inject_additional_context(prompt, context)
-
-        assert "Line 1\nLine 2\nLine 3" in result
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("prompt", "context", "expected"),
+    [
+        ("Consider: {{ADDITIONAL_CONTEXT}}", "  From 1850.\n", "Consider: From 1850."),
+        ("No marker.", "Some context", "No marker."),
+        (
+            "1: {{ADDITIONAL_CONTEXT}} 2: {{ADDITIONAL_CONTEXT}}",
+            "a\nb",
+            "1: a\nb 2: a\nb",
+        ),
+        (f"{SECTION}\n\nOther.", "", "Other."),
+        (f"{SECTION}\n\nOther.", None, "Other."),
+        (f"{SECTION}\n\nOther.", "   \n\t  ", "Other."),
+    ],
+)
+def test_the_context_fills_its_marker_or_drops_its_section(
+    prompt: str, context: str | None, expected: str
+) -> None:
+    assert inject_additional_context(prompt, context) == expected
 
 
-class TestPreparePromptWithContext:
-    """Tests for prepare_prompt_with_context function."""
-
-    @pytest.mark.unit
-    def test_combines_schema_and_context(self) -> None:
-        """Test that schema and context are both applied."""
-        prompt = (
-            "{{TRANSCRIPTION_SCHEMA}}\n\nAdditional context:\n{{ADDITIONAL_CONTEXT}}"
-        )
-        schema = {"type": "object"}
-        context = "Historical document from 1850."
-
-        result = prepare_prompt_with_context(prompt, schema, context)
-
-        assert '"type": "object"' in result
-        assert "Historical document from 1850." in result
-
-    @pytest.mark.unit
-    def test_schema_only(self) -> None:
-        """Test with schema but no context."""
-        prompt = (
-            "{{TRANSCRIPTION_SCHEMA}}\n\nAdditional context:\n{{ADDITIONAL_CONTEXT}}"
-        )
-        schema = {"type": "object"}
-
-        result = prepare_prompt_with_context(prompt, schema, None)
-
-        assert '"type": "object"' in result
-        assert "Additional context:" not in result
-
-    @pytest.mark.unit
-    def test_context_only(self) -> None:
-        """Test with context but no schema."""
-        prompt = "Instructions. {{ADDITIONAL_CONTEXT}}"
-        context = "Some context"
-
-        result = prepare_prompt_with_context(prompt, None, context)
-
-        assert "Instructions." in result
-        assert "Some context" in result
-
-    @pytest.mark.unit
-    def test_neither_schema_nor_context(self) -> None:
-        """Test with neither schema nor context."""
-        prompt = "Plain prompt with {{ADDITIONAL_CONTEXT}} marker."
-
-        result = prepare_prompt_with_context(prompt, None, None)
-
-        assert "Plain prompt with" in result
-        assert "{{ADDITIONAL_CONTEXT}}" not in result
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("schema", "context", "expected"),
+    [
+        (SCHEMA, "From 1850.", f"{RENDERED}\n\nAdditional context:\nFrom 1850."),
+        (SCHEMA, None, f"{RENDERED}\n\n"),
+        (
+            None,
+            "From 1850.",
+            "{{TRANSCRIPTION_SCHEMA}}\n\nAdditional context:\nFrom 1850.",
+        ),
+        (None, None, "{{TRANSCRIPTION_SCHEMA}}\n\n"),
+    ],
+)
+def test_schema_and_context_are_both_applied(
+    schema: dict[str, str] | None, context: str | None, expected: str
+) -> None:
+    prompt = "{{TRANSCRIPTION_SCHEMA}}\n\n" + SECTION
+    assert prepare_prompt_with_context(prompt, schema, context) == expected

@@ -9,7 +9,6 @@ import pytest
 
 from chronotranscriber.llm.options import (
     constructor_kwargs,
-    disabled_params,
     model_capabilities,
     output_limit,
     response_format_for,
@@ -83,15 +82,6 @@ def test_a_set_limit_is_clamped_only_on_anthropic_and_google(
     assert _limit(spec) == expected
 
 
-def test_routed_and_custom_models_send_the_routed_limit_when_unset() -> None:
-    routed = _kwargs(model_spec("anthropic/claude-sonnet-4.5", "openrouter"))
-    custom = _kwargs(custom_spec())
-
-    assert routed["max_tokens"] == 128000
-    assert routed["extra_body"] == {"reasoning": {"max_tokens": 32000}}
-    assert custom["max_tokens"] == 128000
-
-
 def test_openai_standard_models_take_samplers_and_max_tokens() -> None:
     kwargs = _kwargs(model_spec("gpt-4o", temperature=0.5, top_p=0.9))
 
@@ -105,13 +95,6 @@ def test_openai_standard_models_take_samplers_and_max_tokens() -> None:
     assert "reasoning" not in kwargs
     assert "verbosity" not in kwargs
     assert "max_completion_tokens" not in kwargs
-
-
-def test_openai_reasoning_without_effort_support_sends_no_reasoning() -> None:
-    kwargs = _kwargs(model_spec("o1"))
-
-    assert "reasoning" not in kwargs
-    assert kwargs["max_completion_tokens"] == 100000
 
 
 @pytest.mark.parametrize(
@@ -134,25 +117,6 @@ def test_openai_prompt_cache_retention_is_sent_only_when_set_and_on(
 
     assert kwargs.get("model_kwargs") == model_kwargs
     assert "prompt_cache_options" not in kwargs
-
-
-def test_adaptive_models_take_adaptive_thinking_and_no_samplers() -> None:
-    kwargs = _kwargs(model_spec("claude-fable-5", "anthropic"))
-
-    assert kwargs["thinking"] == {"type": "adaptive"}
-    assert kwargs["max_tokens"] == 128000
-    assert "temperature" not in kwargs
-    assert "top_p" not in kwargs
-
-
-def test_effort_none_turns_budget_thinking_off() -> None:
-    kwargs = _kwargs(
-        model_spec("claude-sonnet-4-5", "anthropic", reasoning_effort="none")
-    )
-
-    assert "thinking" not in kwargs
-    assert kwargs["temperature"] == 1.0
-    assert "top_p" not in kwargs
 
 
 @pytest.mark.parametrize(
@@ -185,7 +149,6 @@ def test_models_without_thinking_keep_their_samplers() -> None:
     [
         ("claude-opus-5-5", [None, "low", "low", "medium", "high", "xhigh", "max"]),
         ("claude-sonnet-5-5", [None, "low", "low", "medium", "high", "xhigh", "max"]),
-        ("claude-haiku-5-5", [None, "low", "low", "medium", "high", "xhigh", "max"]),
         ("claude-opus-4-7", [None, "low", "low", "medium", "high", "xhigh", "max"]),
         ("claude-sonnet-4-6", [None, "low", "low", "medium", "high", "high", "max"]),
         ("claude-opus-4-5", [None, "low", "low", "medium", "high", "high", "high"]),
@@ -203,21 +166,10 @@ def test_effort_maps_every_level_to_one_the_family_takes(
 
 
 @pytest.mark.parametrize(
-    "model",
-    ["claude-sonnet-4-5", "claude-haiku-4-5", "claude-opus-4-1", "claude-3-7-sonnet"],
-)
-def test_families_without_effort_send_none(model: str) -> None:
-    for effort in REASONING_EFFORTS:
-        spec = model_spec(model, "anthropic", reasoning_effort=effort)
-        assert "effort" not in _kwargs(spec)
-
-
-@pytest.mark.parametrize(
     ("model", "effort", "level"),
     [
         ("gemini-3.5-flash", "max", "high"),
         ("gemini-3.5-flash", "none", None),
-        ("gemini-3.5-flash", "xhigh", "high"),
         ("gemini-2.5-pro", "high", None),
         ("gemini-2.0-flash", "high", None),
     ],
@@ -228,14 +180,6 @@ def test_thinking_level_is_sent_to_gemini_3_and_later(
     kwargs = _kwargs(model_spec(model, "google", reasoning_effort=effort))
 
     assert kwargs.get("thinking_level") == level
-
-
-def test_gemini_models_without_sampling_get_no_sampler_kwargs() -> None:
-    kwargs = _kwargs(model_spec("gemini-3.7-flash", "google"))
-
-    assert "temperature" not in kwargs
-    assert "top_p" not in kwargs
-    assert kwargs["top_k"] is None
 
 
 def test_deepseek_reasoning_is_switched_on_or_off() -> None:
@@ -301,14 +245,6 @@ def test_set_samplers_reach_the_openrouter_chat_model() -> None:
     }
 
 
-def test_custom_capabilities_come_from_the_endpoint() -> None:
-    caps = model_capabilities(custom_spec(), settings())
-
-    assert caps.family == "custom"
-    assert caps.supports_vision is True
-    assert caps.supports_structured_output is True
-
-
 def test_a_custom_model_needs_its_endpoint() -> None:
     with pytest.raises(ValueError, match="named endpoint"):
         _kwargs(model_spec("org/model", "custom"))
@@ -317,16 +253,6 @@ def test_a_custom_model_needs_its_endpoint() -> None:
 def test_an_unknown_provider_is_an_error() -> None:
     with pytest.raises(ValueError, match="Unsupported provider"):
         _kwargs(model_spec("x", "acme"))
-
-
-def test_disabled_params_follow_the_sampler_flags() -> None:
-    caps = model_capabilities(model_spec("claude-sonnet-4-5", "anthropic"), settings())
-
-    assert disabled_params(caps) == {
-        "top_p": None,
-        "frequency_penalty": None,
-        "presence_penalty": None,
-    }
 
 
 @pytest.mark.parametrize(

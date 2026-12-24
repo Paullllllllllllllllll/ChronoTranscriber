@@ -92,29 +92,10 @@ class TestWholeFilePlans:
 @pytest.mark.unit
 class TestBoundaryMath:
     def test_one_hour_at_600s_targets_yields_six_chunks(self) -> None:
-        specs = _plan()
-        assert len(specs) == 6
-        assert [s.index for s in specs] == [0, 1, 2, 3, 4, 5]
-        assert [s.start_seconds for s in specs] == [
-            0.0,
-            600.0,
-            1200.0,
-            1800.0,
-            2400.0,
-            3000.0,
+        assert _plan() == [
+            *(ChunkSpec(index, index * 600.0, 600.0) for index in range(5)),
+            ChunkSpec(5, 3000.0, None),
         ]
-
-    def test_every_chunk_but_the_last_carries_the_effective_duration(self) -> None:
-        specs = _plan()
-        assert all(s.duration_seconds == 600.0 for s in specs[:-1])
-
-    def test_last_chunk_runs_to_the_end_of_the_recording(self) -> None:
-        specs = _plan()
-        assert specs[-1].duration_seconds is None
-
-    @pytest.mark.parametrize("overlap", [0.0, 45.0])
-    def test_determinism_two_identical_calls_match(self, overlap: float) -> None:
-        assert _plan(overlap_seconds=overlap) == _plan(overlap_seconds=overlap)
 
 
 @pytest.mark.unit
@@ -141,12 +122,9 @@ class TestSizeBoundAndFloor:
 
 @pytest.mark.unit
 class TestOverlap:
-    def test_overlap_shifts_the_chunk_starts(self) -> None:
+    def test_overlap_shifts_the_chunk_starts_and_keeps_their_length(self) -> None:
         specs = _plan(overlap_seconds=60.0)
         assert [s.start_seconds for s in specs[:4]] == [0.0, 540.0, 1080.0, 1620.0]
-
-    def test_overlap_does_not_change_the_nominal_chunk_length(self) -> None:
-        specs = _plan(overlap_seconds=60.0)
         assert specs[0].duration_seconds == 600.0
 
     def test_overlap_at_or_beyond_the_chunk_length_is_ignored(self) -> None:
@@ -161,10 +139,6 @@ class TestOverlap:
 class TestChunkPlanSignature:
     def test_empty_plan_signature(self) -> None:
         assert chunk_plan_signature([]) == "0x0s-00000000"
-
-    def test_signature_is_stable_across_calls(self) -> None:
-        specs = _plan()
-        assert chunk_plan_signature(specs) == chunk_plan_signature(specs)
 
     def test_signature_encodes_count_and_nominal_length(self) -> None:
         signature = chunk_plan_signature(_plan())

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "chronotranscriber"
-version = "1.22.2"
+version = "1.23.0"
 description = "LLM-assisted document transcription tool for researchers and archivists"
 readme = "README.md"
 license = "MIT"
@@ -25,13 +25,13 @@ dependencies = [
     "langchain-core>=1.9.1",
     "langchain-openai>=1.8.7",
     "langchain-anthropic>=1.9.0",
-    "langchain-google-genai>=4.5.4",
+    "langchain-google-genai>=4.6",
     # Direct SDK usage (batch API backends)
-    "openai>=3.65,<4",
-    "anthropic>=2.17,<3",
-    "google-genai>=3.7,<4",
+    "openai>=3.76,<4",
+    "anthropic>=2.25,<3",
+    "google-genai>=3.12,<4",
     # Document processing
-    "PyMuPDF>=2.2,<3",
+    "PyMuPDF>=2.3,<3",
     "EbookLib>=0.21",
     "mobi>=0.4.1",
     "lxml>=6.2.1",
@@ -50,7 +50,7 @@ dependencies = [
     # Configuration
     "PyYAML>=6.0.4",
     # HTTP (direct use in provider retry logic; the provider SDKs' client library)
-    "httpx2>=2.16",
+    "httpx2>=2.18",
     # Utilities
     "colorama>=0.4.6",
     # Interactive prompts (common/prompts.py)
@@ -63,10 +63,10 @@ dependencies = [
 dev = [
     "pytest>=9.2",
     "pytest-asyncio>=1.5.0",
-    "pytest-cov>=7.0",
-    "mypy>=2.4.1",
+    "pytest-cov>=7.1",
+    "mypy>=2.4",
     "ruff>=0.17.6",
-    "types-PyYAML>=6.0.12.20261122",
+    "types-PyYAML>=6.0.12.20261226",
     "coverage>=7.18.0",
 ]
 audio = [

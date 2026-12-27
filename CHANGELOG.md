@@ -1,5 +1,8 @@
 # Changelog
 
+- **v1.22.2** (27 December 2026) -- The helper processes that render pages no longer
+  import Python modules from the folder a run starts in, where a downloaded file such
+  as `pickle.py` would have run.
 - **v1.22.1** (24 December 2026) -- A dry run of `--method audio-api` reports the chunks
   a long recording is cut into also when its file is below the size limit; until now it
   said one chunk. Without FFmpeg, a run with `gpt-6.3-astra` warns that the length of the

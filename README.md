@@ -2,28 +2,22 @@
 
 <img src="assets/logo.svg" alt="ChronoTranscriber logo" width="64" align="right">
 
-ChronoTranscriber transcribes PDFs, folders of page images, EPUB and MOBI ebooks
-and audio recordings. Scanned pages go to a vision-language model or to local
-Tesseract OCR, born-digital files give up their text layer, and recordings go to a
-speech-to-text API or a local Whisper model. Model calls run on OpenAI, Anthropic,
-Google and OpenRouter models and on OpenAI-compatible endpoints that you name in
-the settings. The commands serve scripts and agents; `chronotranscriber ui` walks
-you through a run in the terminal. Please report bugs on the [GitHub issue
-tracker][issues].
+ChronoTranscriber transcribes PDFs, image folders, ebooks and recordings.
+Choose a vision or speech model, local OCR, native text extraction or local
+Whisper. The tool saves each unit and its provider responses in
+`chronotranscriber.sqlite`. You can resume after an interruption and render
+text or Markdown again without model calls.
 
-[issues]: https://github.com/Paullllllllllllllllll/ChronoTranscriber/issues
-
-## Overview
-
-An item is one PDF, image folder, EPUB, MOBI or audio file. A run discovers the
-items of its input, routes each to a method and transcribes the item's units: the
-pages of a PDF, the images of a folder, the sections of an ebook or the chunks of
-a recording. Each unit is committed to the database `chronotranscriber.sqlite` of
-the output folder as soon as it is done, together with every provider response as
-received. The `txt` and `md` files are rendered from the database after each item,
-so an interrupted run resumes from it and `render` rewrites the files without
-model calls. For `book.pdf` and `--output out`, a run writes
-`out/book-<hash>/book.txt` and `out/chronotranscriber.sqlite`.
+- [Install](#installation) and [try a run](#quick-start) or use the
+  [guided UI](#guided-ui).
+- [Choose a method](#sources-and-methods), [transcribe audio](#audio) or
+  [classify pages](#classifiers).
+- [Resume](#resume), [repair selected units](#repairing-pages) or
+  [collect batches](#batch-processing).
+- [Find outputs](#output-contract), [query the store](#store) or
+  [interpret a result](#exit-codes-and-json-summary).
+- [Commands](#command-reference) | [Settings](#settings-file) |
+  [Agent skill](#agent-skill) | [Development](#development)
 
 ## Installation
 
@@ -52,13 +46,16 @@ API key variable of each provider (`api_keys:`); the defaults are
 
 ## Quick Start
 
+Preview the plan before sending data to a provider. The remaining commands
+are independent examples.
+
 ```bash
+uv run chronotranscriber transcribe --input book.pdf --output out --dry-run --json
 uv run chronotranscriber transcribe --input book.pdf --output out
 uv run chronotranscriber transcribe --input scans --all --output out --formats txt,md
 uv run chronotranscriber transcribe --input scans --select 1-3 --output out
 uv run chronotranscriber transcribe --input pages --type images --method tesseract
 uv run chronotranscriber transcribe --input talk.mp3 --type audio --method whisper
-uv run chronotranscriber transcribe --input scans --all --dry-run --json
 uv run chronotranscriber classify pages --input book.pdf --output out --classifier layout
 uv run chronotranscriber ui
 ```
@@ -462,32 +459,18 @@ a write that fails is skipped without affecting the run.
 
 ## Guided UI
 
-`chronotranscriber ui` asks first for the task: a new transcription, a repair,
-batch check or cancel, render files again or drop documents from the store. A
-new transcription then asks for the input (an input with nothing to process is
-asked again), the type and method (valid pairs only) and, for a folder with
-several items, `Which items?`: all of them, by number or range, by name search,
-or from a checklist. Then come the output location and formats, the model, the
-response format with the prompt and the context (`Automatic (sidecar)`, with a
-choice for items without a sidecar, `Topics as text`, `A text file` or `None`),
-page images, the decision-model pre-pass (its model, API and endpoint only when
-it is on), Tesseract or audio options, pages, and the run options with batch
-or sync; a batch run asks `If a batch submission fails:` (stop with an error, or
-transcribe synchronously as `--sync-fallback` does). `Parallel requests:` is asked
-only where calls are synchronous, so not for a batch run without the sync fallback.
-`Items open at once` (`--open-items`) follows for a synchronous run of the LLM
-or audio API over several items.
-A step appears only for the methods that use it. Every list offers Back, and a
-text or path prompt takes `<` as Back. Settings defaults are preselected, and
-answers act like flags over them. The review screen marks values from settings
-defaults with `(s)`, names on its `access` line how the model calls authenticate
-(the provider's API key variable), previews the plan without API calls and prints
-the equivalent command, which spells out every value that differs from the code
-default. It offers Run, Edit a step, Copy command and quit, and Quit; Run is
-withheld while the plan fails, and, except for a dry run, while an API key
-variable is unset, which the review names. The UI needs an interactive terminal
-on stdin and stdout, else it exits with code 2; otherwise its exit codes are
-those of the chosen task's command.
+Run `uv run chronotranscriber ui` to transcribe, repair, manage batches, render or
+drop stored documents. Use the [command line](#command-reference) for
+classification.
+
+The wizard uses the defaults in the [settings file](#settings-file). Choose Back
+to revise a selection. Review the plan and the equivalent command before
+running it. You can edit a step or copy the command and quit.
+The review marks settings defaults with `(s)`. A failed plan or a missing
+key blocks the run. You can preview a plan without a key.
+
+The UI needs an interactive terminal. It exits with code 2 without one.
+A run returns the exit code of the selected command.
 
 ## Settings File
 
@@ -673,10 +656,13 @@ structured output with union types reduced to one type, and Google as
 a `response_format` without `strict`, so enforcement depends on OpenRouter and the
 routed model. `--openrouter-provider NAME` adds OpenRouter's routing object
 `{"order": [NAME], "allow_fallbacks": false, "require_parameters": true}` as
-`provider` to every model request, so one provider serves the run and a request
-it cannot serve fails instead of going to another provider. Decision-model
-requests (`--decisions`) go to OpenRouter's decision API, which the pin does not
-reach. A given `--presence-penalty`, `--frequency-penalty`, `--top-k`, `--min-p`
+`provider` to OpenRouter generation requests. If that provider cannot serve a
+request, the request fails. This setting does not route decision requests.
+For those, `--decision-provider` overrides the choice inferred from the model
+name and `--decision-endpoint` sets the URL. See the
+[decision pre-pass](#decision-pre-pass).
+
+A given `--presence-penalty`, `--frequency-penalty`, `--top-k`, `--min-p`
 or `--repetition-penalty` goes only where the model takes it: all five to
 OpenRouter and custom endpoints, the two penalties and `top_k` to Google models
 that take a temperature, `top_k` to Anthropic requests without thinking for such
@@ -919,9 +905,10 @@ Under `--layout hash`, an item found in a folder input is named after its path
 relative to that folder, extension included: `in/book.pdf` gives
 `book.pdf-<hash>/book.txt`, `in/sub/book.pdf` gives `sub/book.pdf-<hash>/book.txt`
 and an image folder `in/book/` gives `book-<hash>/book.txt`. `<hash>` is 8 hex
-digits of a SHA-256 of the item's path relative to the input folder (of its name
-for a single-file input); a name that would exceed the Windows path limit is
-shortened and gets such a suffix. `--formats` picks `txt` and `md`;
+digits of the SHA-256 digest of that relative path. For a single file, the
+hash uses the stem alone. The [quick start](#quick-start) hashes `book`
+and writes `out/book-92719fe0/book.txt`. Overlong Windows paths use a
+shortened name with a hash suffix. `--formats` picks `txt` and `md`;
 `chronotranscriber.sqlite` is always written into the output root (the output
 folder, or the input's folder beside the input). Tesseract images and audio
 chunks stay in the item's working folder only with `--keep-working-files`.
@@ -953,8 +940,11 @@ documented views, which stay stable; the tables behind them may change.
 | `page_attempts` | provider attempt, in order | `document`, `kind`, `order_index`, `response_id`, `run_id`, `provider`, `model`, `attempt`, `submission_id`, `custom_id`, `raw`, `raw_kind`, `usage`, `error`, `http_status`, `created_at` |
 | `classifications` | latest answer per document, unit, classifier and question | `document`, `doc_id`, `unit`, `locator`, `ordinal`, `input_sha256`, `content_sha256`, `request_sha256`, `classifier`, `classifier_version`, `classifier_sha256`, `question`, `kind`, `value`, `probability`, `probabilities`, `refusal`, `model`, `dialect`, `fingerprint`, `run_id`, `created_at`, `reused` |
 
-A document is named by its rendered path relative to the output root, without
-suffix (`book-1a2b3c4d/book`). In `page_text`, `kind` is `page`, `chunk` or `text`
+Run `SELECT DISTINCT document FROM page_text` to find the names for your
+query. A document name is the rendered path relative to the output root,
+without the suffix (`book-92719fe0/book`).
+
+In `page_text`, `kind` is `page`, `chunk` or `text`
 (native text), `page_index` the 0-based PDF page of a page unit, `status`
 `pending`, `done` or `failed`, `outcome` `ok`, `no_text`, `not_possible`,
 `skipped_no_text` (skipped by `--decisions apply`) or `failed`, `page_type` the
@@ -986,7 +976,7 @@ try:
     rows = connection.execute(
         "SELECT order_index, image_name, status, text FROM page_text "
         "WHERE document = ? ORDER BY order_index",
-        ("book-1a2b3c4d/book",),
+        ("book-92719fe0/book",),
     ).fetchall()
 finally:
     connection.close()
@@ -1071,7 +1061,7 @@ to rendered files.
 every unfinished batch of each provider whose key is set (`--all`), or the open
 submissions below a folder (`--input`), whose pages return to pending.
 
-## Repair
+## Repairing pages
 
 For a `[transcription error]` placeholder, resume the transcription or run
 `repair` on the rendered file, database or output folder. Use `--all-failures`
@@ -1100,7 +1090,7 @@ command exits 2). An index is the page's 0-based position in its document, the
 `order_index` of `page_text`, so pages 5 and 18 of a PDF are 4 and 17:
 
 ```bash
-chronotranscriber repair --input out/book-1a2b3c4d/book.txt --ok --indices 4,17
+uv run chronotranscriber repair --input out/book-92719fe0/book.txt --ok --indices 4,17
 ```
 
 Adding `--all-failures --skipped` takes the named pages whatever their outcome,
@@ -1135,7 +1125,7 @@ method stored (for example the `text` units of `native`), and with `--pages` it
 leaves the document partial. A resume with another model proceeds with a warning,
 and each unit records its model. `repair` transcribes failed units again without
 a rerun, and with `--ok --indices` chosen pages that hold text (see
-[Repair](#repair)).
+[Repairing pages](#repairing-pages)).
 
 Every document records the identity of its input: a file's SHA-256, or for an
 image folder the SHA-256 of its images in page order, each with its file name and
@@ -1293,6 +1283,9 @@ benchmark runs) is available from the author upon request.
 Every release is described in [CHANGELOG.md](CHANGELOG.md).
 
 ## Contact
+
+Report bugs on the
+[issue tracker](https://github.com/Paullllllllllllllllll/ChronoTranscriber/issues).
 
 ChronoTranscriber is written and maintained by Paul Götz, Department of
 Sociology, University of Zurich. Write to

@@ -54,7 +54,7 @@ requested evidence. For an existing run, start with the relevant operation below
   `items_refused`, `items_failed` and `units_failed`. Match the requested
   units to new or reused answers in `classifications`.
 - For retries and schema or image mismatches, read "Resume". To replace
-  selected pages read "Repair" and dry-run `repair` first. Verify `repaired`
+  selected pages read "Repairing pages" and dry-run `repair` first. Verify `repaired`
   against the selection, check `failed` and inspect the stored text and files.
 - Before submitting or collecting batches, read "Batch Processing". Run
   `batch check --input <output folder> --wait`. A submission can exit 0

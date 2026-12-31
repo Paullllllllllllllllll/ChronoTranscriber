@@ -99,8 +99,8 @@ Test dependencies are part of the dev extra: `uv sync --extra dev`.
 The tests in `tests/characterization/` run the real CLI code paths in
 process and compare everything a run produces with golden files.
 
-- `run_cli(command, *, llm, root, settings=None, env=None, **options)` in
-  `runner.py` is the only function that knows how the tool is invoked.
+- `run_cli` in `runner.py` invokes the tool. Use `settings_dir` to change
+  where it writes the settings file.
   `command` is a subcommand (`transcribe`, `repair`, `batch check`,
   `batch cancel`) and `options` are option names of its table in
   `chronotranscriber/spec.py`; `build_argv` turns them into arguments, and

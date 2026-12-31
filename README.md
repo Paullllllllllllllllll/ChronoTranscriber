@@ -745,6 +745,11 @@ over Google's 20 MB limit fails. A `native` render, like a numeric one, holds at
 most 24 megapixels, and a page rendered smaller for that reason records the
 downscale reason `memory_guard`.
 
+For a new document, leave image options unset to use the model's preset.
+For bilevel scans, `--image-format png` preserves sharp edges. To resume a
+document whose stored settings differ from the preset, use the image values
+named in the refusal (see [Resume](#resume)).
+
 ## Sources and Methods
 
 | Method | Sources | Engine |
@@ -773,6 +778,7 @@ model to the schema's field descriptions, so a schema of your own carries its
 rules there.
 
 A `--context` value that names a `.txt` file that does not exist is an error.
+The tool warns when the context exceeds 4,000 characters.
 With `--context auto`, an item's context is `{stem}_transcr_context.txt` beside a
 file, else `{folder}_transcr_context.txt` beside its folder (an image folder `X/`
 takes `X_transcr_context.txt` beside it), else `--fallback-context`. The packaged
@@ -810,6 +816,11 @@ fingerprint (the hash of tool, provider, model, endpoint, taxonomy version,
 profile and image settings) to the threshold, and `apply` without an entry for
 the run's fingerprint records only and names the fingerprint in a warning.
 `repair --skipped` transcribes skipped pages.
+
+If the pre-pass fails, transcription continues with a warning. Check for
+missing `page_type` values in the selected rows of `page_text`. A rerun leaves
+finished pages alone. Starting over with `transcribe --force` clears the
+document's earlier page types.
 
 ## Classifiers
 
@@ -871,6 +882,10 @@ that selects no page fails the item, and a document whose selected pages do not
 all render is not asked and counts as failed. An item whose document the store
 holds with another input file is refused (exit 1) until the changed file is
 transcribed; a document dropped while a run classifies it fails the item.
+
+Use the same `--output` and `--layout` for classification and transcription so
+the answers refer to the same document. The [Store](#store) section explains
+how to join page answers to the transcription.
 
 ## Audio
 
@@ -1030,6 +1045,10 @@ lists the candidates created around the submission, and `--adopt BATCH_ID` or
 whose results cannot be read (for example one the provider cannot find); the
 batch is not cancelled, and a run submits its pages again.
 
+Run `--adopt` or `--abandon` once, directly. A wrapper that retries a command
+could repeat the decision. Before giving up a submission, check its status
+with the provider to avoid paying twice for the same pages.
+
 `batch check` makes one pass unless `--wait` is given. With `--wait` it checks
 again every `--poll-minutes` (15) until no submission is pending, then exits 0,
 or 1 when a submission failed or is unresolved. A submission stays pending while
@@ -1053,6 +1072,12 @@ every unfinished batch of each provider whose key is set (`--all`), or the open
 submissions below a folder (`--input`), whose pages return to pending.
 
 ## Repair
+
+For a `[transcription error]` placeholder, resume the transcription or run
+`repair` on the rendered file, database or output folder. Use `--all-failures`
+to include pages marked as having no text or as impossible to transcribe.
+Use `--skipped` to revisit pages marked `skipped_no_text` without running
+the decision pre-pass again.
 
 `repair --input PATH` takes a rendered file or the input it was transcribed from and
 finds its document in the nearest `chronotranscriber.sqlite` at or above it; a file no
@@ -1164,13 +1189,12 @@ run plans and again once it holds the document's lease.
 
 ## Agent Skill
 
-`skills/chronotranscriber/` holds a skill for coding agents such as Claude Code.
-`SKILL.md` gives the steps of a job (dry run, sample, run, verify) and the
-conventions for image settings, context files, the decision pre-pass, classifiers
-and the store; `REFERENCE.md` lists fixes the error messages do not name. To
-install it, copy or link the folder into the agent's skills folder, for Claude Code
-`~/.claude/skills/chronotranscriber/`. The skill runs the tool from a clone set up
-as in Installation and defers to this README and `--help` for flags and behavior.
+Copy or link `skills/chronotranscriber/` into your agent's skills directory
+(`~/.claude/skills/chronotranscriber/` for Claude Code). Give the agent the
+path to the clone set up under [Installation](#installation). The skill
+uses this README for method selection, classification, batch processing,
+repair and store queries. It checks each command's result against the
+requested pages or documents.
 
 ## Architecture
 

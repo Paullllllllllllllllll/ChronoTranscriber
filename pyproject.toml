@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "chronotranscriber"
-version = "1.23.0"
+version = "1.24.0"
 description = "LLM-assisted document transcription tool for researchers and archivists"
 readme = "README.md"
 license = "MIT"
@@ -27,7 +27,7 @@ dependencies = [
     "langchain-anthropic>=1.9.0",
     "langchain-google-genai>=4.6",
     # Direct SDK usage (batch API backends)
-    "openai>=3.76,<4",
+    "openai>=3.77,<4",
     "anthropic>=2.25,<3",
     "google-genai>=3.12,<4",
     # Document processing
@@ -44,7 +44,7 @@ dependencies = [
     "opencv-python>=4.14,<5",
     "deskew>=1.6.1",
     "scikit-image>=0.26",
-    "numpy>=2.5.5",
+    "numpy>=2.6",
     # Data models (pydantic.Field in llm/client.py)
     "pydantic>=2.14.4",
     # Configuration
@@ -64,7 +64,8 @@ dev = [
     "pytest>=9.2",
     "pytest-asyncio>=1.5.0",
     "pytest-cov>=7.1",
-    "mypy>=2.4",
+    # mypy 2.5 rejects the shared model catalog return type in strict mode.
+    "mypy>=2.4,<2.5",
     "ruff>=0.17.6",
     "types-PyYAML>=6.0.12.20261226",
     "coverage>=7.18.0",
@@ -80,6 +81,9 @@ chronotranscriber = "chronotranscriber.__main__:main"
 Homepage = "https://github.com/Paullllllllllllllllll/ChronoTranscriber"
 Repository = "https://github.com/Paullllllllllllllllll/ChronoTranscriber"
 Issues = "https://github.com/Paullllllllllllllllll/ChronoTranscriber/issues"
+
+[tool.uv]
+constraint-dependencies = ["langsmith>=0.18.3", "pyasn1>=0.6.5"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -158,7 +162,7 @@ docstring-code-format = false
 [tool.deptry]
 # Treat the dev extra as development dependencies (pytest, mypy, ruff and type
 # stubs are not imported in the shipped source tree).
-pep621_dev_dependency_groups = ["dev"]
+optional_dependencies_dev_groups = ["dev"]
 # tests/ carry test-only imports that are intentionally undeclared.
 extend_exclude = ["tests"]
 

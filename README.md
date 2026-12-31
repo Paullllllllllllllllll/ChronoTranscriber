@@ -1,4 +1,4 @@
-# ChronoTranscriber v1.23.0
+# ChronoTranscriber v1.24.0
 
 <img src="assets/logo.svg" alt="ChronoTranscriber logo" width="64" align="right">
 
